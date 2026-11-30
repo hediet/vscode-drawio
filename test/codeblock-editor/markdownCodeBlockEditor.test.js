@@ -15,7 +15,7 @@ function loadModule(relativePath, requireModule = require, globals = {}) {
 	return exports;
 }
 
-function loadProvider(settings = {}, language = "en", followHostTheme = true) {
+function loadProvider(settings = {}, language = "en", followHostTheme = true, diagramConfig = {}) {
 	const vscode = {
 		workspace: { getConfiguration: () => ({
 			get: (key, fallback) => settings[key] ?? fallback,
@@ -31,7 +31,7 @@ function loadProvider(settings = {}, language = "en", followHostTheme = true) {
 		}
 		if (name === "../utils/toScriptJson") { return loadModule("utils/toScriptJson.ts"); }
 		if (name === "../DrawioClient") { return { simpleDrawioLibrary: value => value }; }
-		if (name === "../vscodeShortcuts") { return { VSCODE_PASSTHROUGH_KEYS: [] }; }
+		if (name === "../vscodeShortcuts") { return loadModule("vscodeShortcuts.ts"); }
 		if (name === "../inline-editor/diagramParser") { return loadModule("inline-editor/diagramParser.ts"); }
 		if (name === "./protocol") { return loadModule("codeblock-editor/protocol.ts"); }
 		return require(name);
@@ -42,6 +42,7 @@ function loadProvider(settings = {}, language = "en", followHostTheme = true) {
 			mode: { kind: "offline" }, customLibraries: [], localStorage: {},
 			resolvedTheme: { getDarkDrawioValue: () => "auto", getAppearanceDrawioValue: () => "0" },
 			appearanceFollowsSystem: followHostTheme, drawioLanguage: language,
+			...diagramConfig,
 		}) },
 		{ appendLine() {} },
 	).apiV2.getProvider("drawio");
@@ -89,6 +90,18 @@ test("applies the config setting below the options of the code block editor", as
 	assert.deepEqual(config.drawioConfig.hideMenuItems,
 		["exportAs", "importFrom", "print", "saveAndExit", "plugins", "exit", "pageSetup"], "lists are merged");
 	assert.equal(config.drawioConfig.configurationEditor, undefined, "no Configuration dialog");
+});
+
+test("Ctrl+Tab runs the command of the setting, as VS Code does not see the keys of the guest", async () => {
+	const descriptor = await loadProvider({}, "en", true, {
+		ctrlTabCommands: { "ctrl+tab": "workbench.action.nextEditor" },
+	}).resolve(request, { isCancellationRequested: false });
+	const config = JSON.parse(descriptor.content.html.match(/id="drawio-codeblock-config">([^<]+)<\/script>/)[1]);
+	for (const keys of [config.passThroughKeys, config.drawioConfig.passThroughKeys]) {
+		const tab = keys.filter((k) => k.key === "Tab").map((k) => [k.shift, k.command]);
+		assert.deepEqual(tab, [[false, "workbench.action.nextEditor"],
+			[true, "workbench.action.quickOpenLeastRecentlyUsedEditorInGroup"]]);
+	}
 });
 
 test("does not resolve a cancelled request", async () => {

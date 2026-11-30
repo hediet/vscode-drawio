@@ -139,15 +139,56 @@ test("an edited block is found at its line, nearby, or not at all", () => {
 // ── Forwarded messages ──
 
 test("only the pass-through commands and web links are forwarded", () => {
-	assert.ok(shortcuts.VSCODE_PASSTHROUGH_COMMANDS.has("workbench.action.files.save"));
-	assert.ok(!shortcuts.VSCODE_PASSTHROUGH_COMMANDS.has("workbench.action.terminal.new"));
+	const commands = shortcuts.getPassThroughCommands(
+		shortcuts.getFramePassThroughKeys({ "ctrl+tab": "workbench.action.nextEditor" })
+	);
+	assert.ok(commands.has("workbench.action.files.save"));
+	assert.ok(commands.has("workbench.action.nextEditor"), "the command of the setting");
+	assert.ok(!commands.has("workbench.action.terminal.new"));
 	assert.ok(shortcuts.isExternalLink("https://example.com"));
 	assert.ok(shortcuts.isExternalLink("mailto:a@b.c"));
 	assert.ok(!shortcuts.isExternalLink("file:///etc/passwd"));
 	assert.ok(!shortcuts.isExternalLink("vscode://some.extension/run"));
 });
 
+const tabChords = (keys) => plain(keys.filter((k) => k.key.toLowerCase() === "tab")
+	.map((k) => [k.ctrl, k.shift, k.alt, k.command]));
+
+test("the offline editor leaves Ctrl+Tab and Ctrl+Shift+Tab to VS Code's keybindings", () => {
+	assert.deepEqual(tabChords(shortcuts.VSCODE_PASSTHROUGH_KEYS), []);
+});
+
+test("frames whose keys VS Code does not see run the Ctrl+Tab commands of the setting", () => {
+	assert.deepEqual(tabChords(shortcuts.getFramePassThroughKeys()), [
+		[true, false, false, "workbench.action.quickOpenPreviousRecentlyUsedEditorInGroup"],
+		[true, true, false, "workbench.action.quickOpenLeastRecentlyUsedEditorInGroup"],
+	]);
+	const keys = shortcuts.getFramePassThroughKeys({ "ctrl+tab": "workbench.action.nextEditor", "ctrl+shift+tab": "" });
+	assert.deepEqual(tabChords(keys), [[true, false, false, "workbench.action.nextEditor"]],
+		"an empty command leaves the chord to Draw.io");
+	assert.equal(keys.length, shortcuts.VSCODE_PASSTHROUGH_KEYS.length + 1, "the other chords stay");
+	assert.deepEqual(tabChords(shortcuts.getFramePassThroughKeys({ "ctrl+tab": 1 })),
+		tabChords(shortcuts.getFramePassThroughKeys()), "no text: the default");
+});
+
 // ── Local server ──
+
+test("the key script of the local server forwards the chords it is given", async () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "drawio-webapp-"));
+	fs.writeFileSync(path.join(root, "index.html"), "<html><head></head><body></body></html>");
+	let keys = shortcuts.VSCODE_PASSTHROUGH_KEYS;
+	const server = createLocalServer(root, () => keys);
+	try {
+		const port = await server.start();
+		const page = async () => (await fetch(`http://127.0.0.1:${port}/`)).text();
+		assert.doesNotMatch(await page(), /workbench\.action\.nextEditor/);
+		keys = shortcuts.getFramePassThroughKeys({ "ctrl+tab": "workbench.action.nextEditor" });
+		assert.match(await page(), /"key":"Tab","ctrl":true,"shift":false,"alt":false,"command":"workbench\.action\.nextEditor"/);
+	} finally {
+		server.stop();
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
 
 test("concurrent starts of the local server all get its port", async () => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), "drawio-webapp-"));

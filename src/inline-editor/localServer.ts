@@ -1,4 +1,4 @@
-import { VSCODE_PASSTHROUGH_KEYS } from "../vscodeShortcuts";
+import { PassThroughKey, VSCODE_PASSTHROUGH_KEYS } from "../vscodeShortcuts";
 
 // Lazy-require Node built-ins so this module can be imported in the
 // browser extension host without crashing (http/fs are only available
@@ -14,10 +14,10 @@ type Path = typeof import("path");
  * used in webview-content.html for the main editor, but wrapped so it can
  * run standalone inside the iframe served by the local dev server.
  */
-const KEYBOARD_OVERRIDE_SCRIPT = `<script>
+const keyboardOverrideScript = (keys: PassThroughKey[]): string => `<script>
 (function() {
-	// Generated from VSCODE_PASSTHROUGH_KEYS, the allowlist of the extension
-	var VSCODE_SHORTCUTS = ${JSON.stringify(VSCODE_PASSTHROUGH_KEYS)};
+	// Generated from the pass-through chords, the allowlist of the extension
+	var VSCODE_SHORTCUTS = ${JSON.stringify(keys).replace(/</g, "\\u003c")};
 
 	function matchShortcut(e) {
 		var mod = e.ctrlKey || e.metaKey;
@@ -132,7 +132,10 @@ export interface LocalServer {
 /**
  * Creates a simple static HTTP server for the draw.io webapp.
  */
-export function createLocalServer(webappRoot: string): LocalServer {
+export function createLocalServer(
+	webappRoot: string,
+	getPassThroughKeys: () => PassThroughKey[] = () => VSCODE_PASSTHROUGH_KEYS
+): LocalServer {
 	const http: Http = require("http");
 	const fs: Fs = require("fs");
 	const path: Path = require("path");
@@ -188,10 +191,11 @@ export function createLocalServer(webappRoot: string): LocalServer {
 					// registered BEFORE draw.io's scripts run (otherwise it can be
 					// pre-empted and Ctrl+P / Ctrl+Shift+P get swallowed). Fall back to
 					// before </body> if there's no <head>.
+					const script = keyboardOverrideScript(getPassThroughKeys());
 					if (/<head[^>]*>/i.test(html)) {
-						html = html.replace(/<head[^>]*>/i, (m) => m + KEYBOARD_OVERRIDE_SCRIPT);
+						html = html.replace(/<head[^>]*>/i, (m) => m + script);
 					} else {
-						html = html.replace("</body>", KEYBOARD_OVERRIDE_SCRIPT + "</body>");
+						html = html.replace("</body>", () => script + "</body>");
 					}
 					// no-store so a rebuilt extension always re-fetches freshly
 					// injected HTML instead of a cached (possibly un-injected) copy.
