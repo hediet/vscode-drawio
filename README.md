@@ -74,8 +74,13 @@ the diagram will stay visible.
         <li><p>Theme "Kennedy"</p><img src="docs/theme-Kennedy.png" alt="Kennedy" width="800"></li>
         <li><p>Theme "min"</p><img src="docs/theme-min.png" alt="min" width="800"</li>
         <li><p>Theme "dark"</p><img src="docs/theme-dark.png" alt="dark" width="800"></li>
+        <li><p>Theme "fusion" (Beta, online Draw.io only)</p><img src="docs/theme-fusion.png" alt="fusion" width="800"></li>
     </ul>
 </details>
+
+Choose the theme with the `hediet.vscode-drawio.theme` setting or the `Draw.io: Change Theme` command: `auto`, `fusion`, `kennedy` (the default), `min`, `simple` or `sketch`. The inline Markdown editors use the same setting.
+
+`fusion` is the new look of Draw.io's Simple theme. Only the online Draw.io at embed.diagrams.net (the default `hediet.vscode-drawio.online-url`) has it: turn off `hediet.vscode-drawio.offline` (_Use Offline Mode_) to use it. The bundled Draw.io, like other builds of the public Draw.io repository, does not ship Fusion and opens `simple` instead.
 
 ## Associate `.svg` Files With The Draw.io Editor
 

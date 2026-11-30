@@ -606,12 +606,21 @@
 						"default": "kennedy",
 						"enum": [
 							"auto",
+							"fusion",
 							"kennedy",
 							"min",
 							"simple",
 							"sketch"
 						],
-						"description": "The theme to use for the Draw.io editor. Use \"automatic\" to automatically choose a Draw.io theme that matches your current VS Code theme."
+						"enumDescriptions": [
+							"Lets Draw.io choose the theme.",
+							"Fusion (Beta), the new look of Simple. It needs the online Draw.io at embed.diagrams.net (Use Offline Mode off): the bundled Draw.io does not ship it and opens Simple instead.",
+							"The classic Draw.io editor with the shape library on the left and the format panel on the right (the default).",
+							"A minimal editor that shows the shape library and the format panel in floating windows.",
+							"A simplified editor with a compact toolbar and the format panel on demand.",
+							"Simple with a hand-drawn look."
+						],
+						"description": "The theme to use for the Draw.io editor: auto, fusion, kennedy (the default), min, simple or sketch. Fusion needs the online Draw.io at embed.diagrams.net; the bundled one opens simple instead. Use \"automatic\" to automatically choose a Draw.io theme that matches your current VS Code theme."
 					},
 					"hediet.vscode-drawio.appearance": {
 						"title": "Draw.io Appearance",
@@ -648,7 +657,7 @@
 	"scripts": {
 		"run-script": "node ./scripts/run-script",
 		"lint": "echo 'add linting'",
-		"test-unit": "node --test test/drawio-configuration/drawioConfiguration.test.js test/drawio-client/deferredReloads.test.js test/codeblock-editor/markdownCodeBlockEditor.test.js test/inline-editor/markdownEditor.test.js",
+		"test-unit": "node --test test/drawio-configuration/drawioConfiguration.test.js test/drawio-configuration/themes.test.js test/drawio-client/deferredReloads.test.js test/codeblock-editor/markdownCodeBlockEditor.test.js test/inline-editor/markdownEditor.test.js",
 		"_lint": "yarn run-script check-version && prettier --check ./src",
 		"build": "yarn build-extension && yarn build-plugins && yarn package-extension",
 		"build-extension": "webpack --mode production",

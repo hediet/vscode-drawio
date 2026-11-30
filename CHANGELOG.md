@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The theme `fusion` for `hediet.vscode-drawio.theme` and the `Draw.io: Change Theme` command opens Draw.io's new Fusion (Beta) look. It needs the online Draw.io at embed.diagrams.net (`hediet.vscode-drawio.offline` off): the bundled Draw.io does not ship Fusion and opens `simple` instead
 - `hediet.vscode-drawio.config` holds options of the [Draw.io configuration](https://www.drawio.com/doc/faq/configure-diagram-editor), for example `{"zoomWheel": false}` to scroll with the mouse wheel instead of zooming [#552](https://github.com/hediet/vscode-drawio/issues/552). The Draw.io editor and the inline Markdown editors use it; a setting of the extension that is set wins over the same option there. In newer Draw.io versions, _Extras > Configuration_ in the editor changes it too and keeps API keys in VS Code's secret storage instead of the settings
 
 ### Changed
