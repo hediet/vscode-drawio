@@ -9,6 +9,7 @@ import {
 	isExternalLink,
 } from "../vscodeShortcuts";
 import { withConfigSetting } from "../drawioConfiguration";
+import { FusionThemeSupport } from "../fusionTheme";
 import { appendEmbedParams } from "../utils/appendEmbedParams";
 import { toScriptJson } from "../utils/toScriptJson";
 import {
@@ -169,18 +170,28 @@ function hashBytes(bytes: Uint8Array): string {
 	return crypto.createHash("sha1").update(bytes).digest("hex");
 }
 
+let _fusionTheme: FusionThemeSupport | undefined;
+
 /**
  * The draw.io UI theme, resolved from the shared `hediet.vscode-drawio.theme`
  * setting exactly like the standalone editor — so the full inline editors render
  * with the SAME theme. Legacy 'dark'/'automatic' collapse to 'kennedy' (dark mode
- * is handled separately via the dark= param).
+ * is handled separately via the dark= param). Like the standalone editor, says
+ * once that Fusion opens Simple in offline mode (the bundled draw.io has none).
  */
-function resolveDrawioUiTheme(): string {
+function resolveDrawioUiTheme(context: vscode.ExtensionContext): string {
 	const t = vscode.workspace
 		.getConfiguration("hediet.vscode-drawio")
 		.get<string>("theme", "kennedy")!
 		.toLowerCase();
-	return t === "dark" || t === "automatic" ? "kennedy" : t;
+	const theme = t === "dark" || t === "automatic" ? "kennedy" : t;
+	if (!_fusionTheme) {
+		_fusionTheme = new FusionThemeSupport(context.globalState, context.extensionPath);
+	}
+	if (_fusionTheme.isUnavailable(theme, isOfflineMode())) {
+		void _fusionTheme.showNotice();
+	}
+	return theme;
 }
 
 /**
@@ -854,7 +865,7 @@ async function openDiagramEditor(
 
 	// Pre-build the iframe URL so it starts loading immediately.
 	let iframeSrc = appendEmbedParams(editorUrl, "embed=1&proto=json&spin=1&configure=1&libraries=1&saveAndExit=1&tooltips=0"
-		+ "&ui=" + encodeURIComponent(resolveDrawioUiTheme()) + "&lang=" + encodeURIComponent(resolveDrawioLanguage()));
+		+ "&ui=" + encodeURIComponent(resolveDrawioUiTheme(context)) + "&lang=" + encodeURIComponent(resolveDrawioLanguage()));
 	if (devMode) { iframeSrc += "&dev=1&test=1"; }
 	if (isDark) { iframeSrc += "&dark=1"; }
 	html = html.replace("{{iframeSrc}}", iframeSrc);
@@ -986,7 +997,7 @@ async function openSourceEditor(
 
 	// Pre-build the iframe URL so it starts loading immediately (no round-trip)
 	let iframeSrc = appendEmbedParams(editorUrl, "embed=1&proto=json&spin=1&configure=1&libraries=1&saveAndExit=1&tooltips=0"
-		+ "&ui=" + encodeURIComponent(resolveDrawioUiTheme()) + "&lang=" + encodeURIComponent(resolveDrawioLanguage()));
+		+ "&ui=" + encodeURIComponent(resolveDrawioUiTheme(context)) + "&lang=" + encodeURIComponent(resolveDrawioLanguage()));
 	if (devMode) { iframeSrc += "&dev=1&test=1"; }
 	if (isDark) { iframeSrc += "&dark=1"; }
 	html = html.replace("{{iframeSrc}}", iframeSrc);
@@ -1284,7 +1295,7 @@ class DrawioCustomEditorProvider implements vscode.CustomTextEditorProvider {
 
 		// Pre-build the iframe URL so it starts loading immediately (no round-trip)
 		let iframeSrc = appendEmbedParams(editorUrl, "embed=1&proto=json&spin=1&configure=1&libraries=1&saveAndExit=1&tooltips=0"
-		+ "&ui=" + encodeURIComponent(resolveDrawioUiTheme()) + "&lang=" + encodeURIComponent(resolveDrawioLanguage()));
+		+ "&ui=" + encodeURIComponent(resolveDrawioUiTheme(context)) + "&lang=" + encodeURIComponent(resolveDrawioLanguage()));
 		if (devMode) { iframeSrc += "&dev=1&test=1"; }
 		if (isDark) { iframeSrc += "&dark=1"; }
 		html = html.replace("{{iframeSrc}}", iframeSrc);
@@ -1620,7 +1631,7 @@ class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
 					webviewPanel.webview.postMessage({
 						type: "setEditorUrl",
 						url: editorUrl,
-						uiTheme: resolveDrawioUiTheme(),
+						uiTheme: resolveDrawioUiTheme(context),
 						lang: resolveDrawioLanguage(),
 					});
 					webviewPanel.webview.postMessage({

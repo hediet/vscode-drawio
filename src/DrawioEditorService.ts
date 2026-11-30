@@ -19,6 +19,7 @@ import {
 	DrawioClientOptions,
 } from "./DrawioClient";
 import { DrawioBinaryDocument } from "./DrawioEditorProviderBinary";
+import { fusionThemeName, FusionThemeSupport } from "./fusionTheme";
 import { BufferImpl } from "./utils/buffer";
 import { registerFailableCommand } from "./utils/registerFailableCommand";
 
@@ -68,7 +69,8 @@ export class DrawioEditorService {
 
 	constructor(
 		private readonly config: Config,
-		private readonly drawioClientFactory: DrawioClientFactory
+		private readonly drawioClientFactory: DrawioClientFactory,
+		private readonly fusionTheme: FusionThemeSupport
 	) {
 		autorun(() => {
 			const a = this.activeDrawioEditor;
@@ -151,6 +153,24 @@ export class DrawioEditorService {
 				{ name: "Update UI" }
 			),
 		});
+
+		// An editor that opens Fusion offline gets Simple: say so once
+		this.dispose.track({
+			dispose: autorun(
+				() => {
+					const opensSimple = [...this.openedEditors].some((e) =>
+						this.fusionTheme.isUnavailable(
+							e.config.theme,
+							e.config.mode.kind === "offline"
+						)
+					);
+					if (opensSimple) {
+						void this.fusionTheme.showNotice();
+					}
+				},
+				{ name: "Fusion notice" }
+			),
+		});
 	}
 
 	public async createDrawioEditorInWebview(
@@ -173,7 +193,8 @@ export class DrawioEditorService {
 			webviewPanel,
 			instance,
 			document,
-			config
+			config,
+			this.fusionTheme
 		);
 
 		this.openedEditors.add(editor);
@@ -352,7 +373,8 @@ export class DrawioEditor {
 		public readonly document:
 			| { kind: "text"; document: TextDocument }
 			| { kind: "drawio"; document: DrawioBinaryDocument },
-		public readonly config: DiagramConfig
+		public readonly config: DiagramConfig,
+		private readonly fusionTheme: FusionThemeSupport
 	) {
 		this._isActive = webviewPanel.active;
 		this.dispose.track(
@@ -492,9 +514,20 @@ export class DrawioEditor {
 	public async handleChangeThemeCommand(): Promise<void> {
 		const originalTheme = this.config.theme;
 		const originalAppearance = this.config.appearance;
-		const availableThemes = withFirstUnique(ResolvedDrawioTheme.getThemeNames(), originalTheme);
+		// VS Code cannot disable an entry of a quick pick: in offline mode,
+		// Fusion is the last entry, marked with a circle-slash and described
+		// as online only, and choosing it only explains why
+		const fusionUnavailable = this.fusionTheme.isUnavailable(
+			fusionThemeName,
+			this.config.mode.kind === "offline"
+		);
+		const availableThemes = withFirstUnique(ResolvedDrawioTheme.getThemeNames(), originalTheme)
+			.filter((t) => !(fusionUnavailable && t === fusionThemeName));
 
-		const availableOptions: (QuickPickItem & { onSelect?: (preview: boolean) => void })[] = [];
+		const availableOptions: (QuickPickItem & {
+			onSelect?: (preview: boolean) => void;
+			unavailable?: boolean;
+		})[] = [];
 
 		const curVsCodeAppearance = this.config.getVsCodeAppearance();
 
@@ -516,14 +549,38 @@ export class DrawioEditor {
 				});
 			}
 		}
+		if (fusionUnavailable) {
+			availableOptions.push({
+				kind: QuickPickItemKind.Separator,
+				label: "not in the bundled Draw.io yet",
+			});
+			availableOptions.push({
+				// The label is only the icon, the rest is the smaller description
+				label: "$(circle-slash)",
+				description: `${fusionThemeName} - only with the online version of Draw.io (Use Offline Mode off)`,
+				unavailable: true,
+				// Shows the current theme while it is focused
+				onSelect: () => {
+					this.config.setTheme(originalTheme);
+					this.config.setAppearance(originalAppearance);
+				},
+			});
+		}
 		const result = await window.showQuickPick(
 			availableOptions,
 			{
+				matchOnDescription: true,
 				onDidSelectItem: async (item) => {
 					(item as any).onSelect(true);
 				},
 			}
 		);
+		if (result?.unavailable) {
+			await this.config.setTheme(originalTheme);
+			await this.config.setAppearance(originalAppearance);
+			await this.fusionTheme.showNotice(true);
+			return;
+		}
 		if (!result || !result.onSelect) {
 			await this.config.setTheme(originalTheme);
 			await this.config.setAppearance(originalAppearance);
