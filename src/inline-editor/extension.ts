@@ -11,6 +11,7 @@ import {
 import { withConfigSetting } from "../drawioConfiguration";
 import { appendEmbedParams } from "../utils/appendEmbedParams";
 import { toScriptJson } from "../utils/toScriptJson";
+import { inlineDrawioEditors } from "./inlineDrawioEditors";
 import {
 	DiagramBlock,
 	SourceBlock,
@@ -1254,6 +1255,8 @@ class DrawioCustomEditorProvider implements vscode.CustomTextEditorProvider {
 		document: vscode.TextDocument,
 		webviewPanel: vscode.WebviewPanel
 	): Promise<void> {
+		// The view "Draw.io XML" follows this editor as the other Draw.io editors
+		inlineDrawioEditors.register(document, webviewPanel);
 		const context = this.context;
 		const editorUrl = await getEditorUrl(context);
 		const devMode = DEV_MODE;

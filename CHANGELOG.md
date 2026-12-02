@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The view _Draw.io XML_ in the panel shows the XML of the active diagram, also of one in the _Draw.io Inline Editor_, and updates as the diagram changes. The XML of `.drawio` files can be edited there, while that of `.drawio.svg` and `.drawio.png` files is read-only. Unlike a text editor of the file, focusing the view adds no entries to the navigation history (_Go Back_) [#564](https://github.com/hediet/vscode-drawio/issues/564). The button in the title bar of a Draw.io editor shows and hides it; _Show Diagram XML_ in the menu of the editor's tab, in the _Extras_ menu of Draw.io (not in the Draw.io Inline Editor), the command `Draw.io: Show Diagram XML` and the setting `hediet.vscode-drawio.xmlView` show it, too
 - `hediet.vscode-drawio.config` holds options of the [Draw.io configuration](https://www.drawio.com/doc/faq/configure-diagram-editor), for example `{"zoomWheel": false}` to scroll with the mouse wheel instead of zooming [#552](https://github.com/hediet/vscode-drawio/issues/552). The Draw.io editor and the inline Markdown editors use it; a setting of the extension that is set wins over the same option there. In newer Draw.io versions, _Extras > Configuration_ in the editor changes it too and keeps API keys in VS Code's secret storage instead of the settings
 
 ### Changed
@@ -24,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The inline Markdown editors ran any VS Code command and opened any link a diagram asked for. They now run only the commands the code block editor allows and open only http(s) and mailto links
 - Saving a diagram in the Markdown with Diagrams editor could write it into another block that looked the same. It now saves nothing if its block can't be found for sure
+- The _Draw.io Inline Editor_ of a `.drawio` file ignored changes of the file made elsewhere, for example in a text editor or by a revert, and its next autosave overwrote them. It now merges them into the diagram
 
 ## [1.18.0]
 
