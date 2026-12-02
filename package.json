@@ -130,12 +130,14 @@
 			{
 				"command": "hediet.vscode-drawio.showXmlView",
 				"title": "Show Diagram XML",
-				"category": "Draw.io"
+				"category": "Draw.io",
+				"icon": "$(code)"
 			},
 			{
 				"command": "hediet.vscode-drawio.hideXmlView",
 				"title": "Hide Diagram XML",
-				"category": "Draw.io"
+				"category": "Draw.io",
+				"icon": "$(eye-closed)"
 			},
 			{
 				"command": "hediet.vscode-drawio.convert",
@@ -647,6 +649,25 @@
 			}
 		],
 		"menus": {
+			"editor/title": [
+				{
+					"when": "!hediet.vscode-drawio.xmlViewVisible && activeCustomEditorId =~ /^(hediet\\.vscode-drawio(-text)?|drawio-inline-editor\\.drawioEditor)$/",
+					"command": "hediet.vscode-drawio.showXmlView",
+					"group": "navigation"
+				},
+				{
+					"when": "hediet.vscode-drawio.xmlViewVisible && activeCustomEditorId =~ /^(hediet\\.vscode-drawio(-text)?|drawio-inline-editor\\.drawioEditor)$/",
+					"command": "hediet.vscode-drawio.hideXmlView",
+					"group": "navigation"
+				}
+			],
+			"editor/title/context": [
+				{
+					"when": "resourceFilename =~ /\\.(drawio|dio)(\\.(svg|png))?$/i",
+					"command": "hediet.vscode-drawio.showXmlView",
+					"group": "1_open"
+				}
+			],
 			"explorer/context": [
 				{
 					"when": "hediet.vscode-drawio.active",

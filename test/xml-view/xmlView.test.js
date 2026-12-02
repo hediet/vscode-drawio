@@ -276,26 +276,46 @@ function createHost() {
 		}
 	}
 
+	class Uri {
+		static joinPath(base, ...parts) {
+			return { path: [base.path, ...parts].join("/") };
+		}
+	}
+	class TabInputCustom {
+		constructor(uri, viewType) {
+			this.uri = uri;
+			this.viewType = viewType;
+		}
+	}
+
+	const commandHandlers = new Map();
+	const executed = [];
+	const configUpdates = [];
+	const tabGroups = [];
+
 	const documents = new Map();
 	const vscode = {
 		Range,
 		WorkspaceEdit,
+		Uri,
+		TabInputCustom,
 		EndOfLine: { LF: 1, CRLF: 2 },
 		ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
-		Uri: {
-			joinPath: (base, ...parts) => ({
-				path: [base.path, ...parts].join("/"),
-			}),
-		},
 		window: {
 			registerWebviewViewProvider: (id, p) => {
 				provider = p;
 				return { dispose() {} };
 			},
+			tabGroups: { all: tabGroups },
 		},
 		commands: {
-			registerCommand: () => ({ dispose() {} }),
-			executeCommand: async () => {},
+			registerCommand: (id, handler) => {
+				commandHandlers.set(id, handler);
+				return { dispose() {} };
+			},
+			executeCommand: async (...args) => {
+				executed.push(args);
+			},
 		},
 		workspace: {
 			onDidChangeTextDocument: (listener) => {
@@ -311,7 +331,9 @@ function createHost() {
 			},
 			getConfiguration: () => ({
 				inspect: () => undefined,
-				update: async () => {},
+				update: async (key, value, target) => {
+					configUpdates.push([key, value, target]);
+				},
 			}),
 			fs: {
 				readFile: async (uri) => {
@@ -378,11 +400,11 @@ function createHost() {
 	};
 
 	function addDocument(fileName, text) {
-		const uri = {
+		const uri = Object.assign(Object.create(Uri.prototype), {
 			path: "/w/" + fileName,
 			scheme: "file",
 			toString: () => "file:///w/" + fileName,
-		};
+		});
 		const doc = {
 			uri,
 			text,
@@ -484,7 +506,13 @@ function createHost() {
 		{ path: "/ext" },
 		inlineDrawioEditors
 	);
+	const visibilityListeners = [];
 	const webviewView = {
+		visible: false,
+		onDidChangeVisibility: (listener) => {
+			visibilityListeners.push(listener);
+			return { dispose() {} };
+		},
 		description: undefined,
 		webview: {
 			cspSource: "vscode-resource:",
@@ -511,6 +539,26 @@ function createHost() {
 		setText,
 		close: (editor) => mobx.runInAction(() => openedEditors.delete(editor)),
 		send: (msg) => messageHandler(msg),
+		executed,
+		configUpdates,
+		runCommand: (id, ...args) => commandHandlers.get(id)(...args),
+		setVisible(visible) {
+			webviewView.visible = visible;
+			for (const l of visibilityListeners) {
+				l();
+			}
+		},
+		/** A tab group of the window with tabs of [uri, viewType, isActive]. */
+		addTabGroup(viewColumn, isActive, tabs) {
+			tabGroups.push({
+				viewColumn,
+				isActive,
+				tabs: tabs.map(([uri, viewType, active]) => ({
+					input: new TabInputCustom(uri, viewType),
+					isActive: active,
+				})),
+			});
+		},
 	};
 }
 
@@ -792,4 +840,114 @@ test("the view is off by default and comes with commands to show and hide it", (
 	assert.ok(commands.includes("hediet.vscode-drawio.showXmlView"));
 	assert.ok(commands.includes("hediet.vscode-drawio.hideXmlView"));
 	assert.ok(pkg.files.includes("media/**/*"));
+});
+
+/** The regular expression of `key =~ /…/` in a when clause of package.json. */
+function whenRegExp(when, key) {
+	const m = new RegExp(key.replace(/\./g, "\\.") + " =~ /(.*?)/(\\w*)").exec(
+		when
+	);
+	assert.ok(m, `${key} in ${when}`);
+	return new RegExp(m[1], m[2]);
+}
+
+test("the title bar of a Draw.io editor has the button to show or to hide the view", () => {
+	const host = createHost();
+	const context = () =>
+		host.executed
+			.filter(
+				(c) =>
+					c[0] === "setContext" &&
+					c[1] === "hediet.vscode-drawio.xmlViewVisible"
+			)
+			.map((c) => c[2]);
+	assert.deepEqual(context(), [false]);
+	host.setVisible(true);
+	host.setVisible(false);
+	assert.deepEqual(context(), [false, true, false]);
+
+	const { menus, customEditors } = require("../../package.json").contributes;
+	const [show, hide] = menus["editor/title"];
+	assert.equal(show.command, "hediet.vscode-drawio.showXmlView");
+	assert.match(show.when, /^!hediet\.vscode-drawio\.xmlViewVisible && /);
+	assert.equal(hide.command, "hediet.vscode-drawio.hideXmlView");
+	assert.match(hide.when, /^hediet\.vscode-drawio\.xmlViewVisible && /);
+	for (const item of [show, hide]) {
+		const editors = whenRegExp(item.when, "activeCustomEditorId");
+		for (const { viewType } of customEditors) {
+			assert.equal(
+				editors.test(viewType),
+				viewType !== "drawio-inline-editor.markdownEditor",
+				viewType
+			);
+		}
+	}
+
+	const [tabMenu] = menus["editor/title/context"];
+	assert.equal(tabMenu.command, "hediet.vscode-drawio.showXmlView");
+	const files = whenRegExp(tabMenu.when, "resourceFilename");
+	for (const name of [
+		"a.drawio",
+		"a.dio",
+		"a.drawio.svg",
+		"a.dio.png",
+		"A.DRAWIO",
+	]) {
+		assert.ok(files.test(name), name);
+	}
+	for (const name of ["a.svg", "a.png", "a.md", "drawio.txt"]) {
+		assert.ok(!files.test(name), name);
+	}
+});
+
+test("the button or the menu of a tab shows the view with the diagram of that tab", async () => {
+	const host = createHost();
+	const { editor: a } = host.addEditor("a.drawio", multiLineFile);
+	const b = host.addInlineEditor("b.drawio", multiLineFile);
+	host.addTabGroup(1, true, [
+		[a.uri, "hediet.vscode-drawio-text", true],
+		[b.doc.uri, "drawio-inline-editor.drawioEditor", false],
+	]);
+	host.activate(a);
+	const calls = () =>
+		host.executed
+			.filter((c) => c[0] !== "setContext")
+			.map((c) =>
+				c.map((arg) => (arg instanceof Object ? arg.toString() : arg))
+			);
+
+	// The menu of the tab of b.drawio, which is not the active one
+	host.executed.length = 0;
+	await host.runCommand("hediet.vscode-drawio.showXmlView", b.doc.uri, {
+		groupId: 1,
+	});
+	assert.deepEqual(calls(), [
+		[
+			"vscode.openWith",
+			"file:///w/b.drawio",
+			"drawio-inline-editor.drawioEditor",
+			1,
+		],
+		["hediet.vscode-drawio.xmlView.focus"],
+	]);
+	// Without the setting switched on by hand
+	assert.deepEqual(host.configUpdates, [
+		["hediet.vscode-drawio.xmlView", true, 1],
+	]);
+
+	// The button of the active editor, and the command without a file
+	host.executed.length = 0;
+	await host.runCommand("hediet.vscode-drawio.showXmlView", a.uri);
+	await host.runCommand("hediet.vscode-drawio.showXmlView");
+	assert.deepEqual(calls(), [
+		["hediet.vscode-drawio.xmlView.focus"],
+		["hediet.vscode-drawio.xmlView.focus"],
+	]);
+
+	await host.runCommand("hediet.vscode-drawio.hideXmlView");
+	assert.deepEqual(host.configUpdates.at(-1), [
+		"hediet.vscode-drawio.xmlView",
+		false,
+		1,
+	]);
 });

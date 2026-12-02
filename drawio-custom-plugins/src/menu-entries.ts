@@ -20,6 +20,12 @@ Draw.loadPlugin((ui) => {
 		sendEvent({ event: "invokeCommand", command: "convert" });
 	});
 
+	const showXmlActionName = "vscode.showXmlView";
+	mxResources.parse(`${showXmlActionName}=Show Diagram XML`);
+	ui.actions.addAction(showXmlActionName, () => {
+		sendEvent({ event: "invokeCommand", command: "showXmlView" });
+	});
+
 	const propertiesActionName = "properties";
 	ui.actions.addAction(propertiesActionName, () => {
 		showDialog(ui);
@@ -45,5 +51,32 @@ Draw.loadPlugin((ui) => {
 			],
 			parent
 		);
+	};
+
+	// Shows the view "Draw.io XML" from the Extras menu, after "Edit Diagram"
+	// where the theme has it there, otherwise at the end.
+	const extrasMenu = ui.menus.get("extras");
+	const oldExtrasFunct = extrasMenu.funct;
+	extrasMenu.funct = function (menu: any, parent: any) {
+		const menus = ui.menus;
+		const addMenuItems: (...args: any[]) => any = menus.addMenuItems;
+		let added = false;
+		menus.addMenuItems = function (m: any, keys: string[], ...rest: any[]) {
+			if (m === menu && !added && keys.includes("editDiagram")) {
+				added = true;
+				keys = keys.flatMap((key) =>
+					key === "editDiagram" ? [key, showXmlActionName] : [key]
+				);
+			}
+			return addMenuItems.call(this, m, keys, ...rest);
+		};
+		try {
+			oldExtrasFunct.apply(this, arguments);
+		} finally {
+			menus.addMenuItems = addMenuItems;
+		}
+		if (!added) {
+			menus.addMenuItems(menu, ["-", showXmlActionName], parent);
+		}
 	};
 });

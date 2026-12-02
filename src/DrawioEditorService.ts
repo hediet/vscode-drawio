@@ -374,6 +374,12 @@ export class DrawioEditor {
 				this.handleExportCommand();
 			} else if (command === "save") {
 				this.drawioClient.triggerOnSave();
+			} else if (command === "showXmlView") {
+				// From the Extras menu of Draw.io
+				commands.executeCommand(
+					"hediet.vscode-drawio.showXmlView",
+					this.uri
+				);
 			}
 		});
 	}

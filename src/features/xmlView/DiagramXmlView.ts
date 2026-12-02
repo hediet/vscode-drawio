@@ -5,6 +5,7 @@ import {
 	ConfigurationTarget,
 	EndOfLine,
 	Range,
+	TabInputCustom,
 	TextDocument,
 	Uri,
 	Webview,
@@ -31,6 +32,8 @@ import {
 
 export const xmlViewId = "hediet.vscode-drawio.xmlView";
 const xmlViewSetting = "hediet.vscode-drawio.xmlView";
+/** The context key of the buttons in the title bar of a Draw.io editor. */
+export const xmlViewVisibleContext = "hediet.vscode-drawio.xmlViewVisible";
 const readOnlySchemes = new Set(["git", "conflictResolution"]);
 
 /** Messages to the webview of the view. */
@@ -139,9 +142,15 @@ export class DiagramXmlView implements WebviewViewProvider {
 		);
 
 		this.dispose.track([
+			// Also run by the button in the title bar of a Draw.io editor, the
+			// menu of its tab and the Extras menu of Draw.io, with the file.
 			commands.registerCommand(
 				"hediet.vscode-drawio.showXmlView",
-				async () => {
+				async (uri?: unknown) => {
+					if (uri instanceof Uri) {
+						// The view follows the active editor
+						await revealDiagramTab(uri);
+					}
 					await setXmlViewEnabled(true);
 					await focusXmlView();
 				}
@@ -170,11 +179,18 @@ export class DiagramXmlView implements WebviewViewProvider {
 		webviewView.webview.onDidReceiveMessage((msg: XmlViewRequest) =>
 			this.handleRequest(msg)
 		);
+		setVisibleContext(webviewView.visible);
+		webviewView.onDidChangeVisibility(() => {
+			if (this.view === webviewView) {
+				setVisibleContext(webviewView.visible);
+			}
+		});
 		webviewView.onDidDispose(() => {
 			if (this.view === webviewView) {
 				this.view = undefined;
 				this.isViewReady = false;
 				this.shownText = undefined;
+				setVisibleContext(false);
 			}
 		});
 	}
@@ -467,6 +483,32 @@ async function setXmlViewEnabled(value: boolean): Promise<void> {
 			? ConfigurationTarget.Workspace
 			: ConfigurationTarget.Global;
 	await config.update(xmlViewSetting, value, target);
+}
+
+function setVisibleContext(visible: boolean): void {
+	void commands.executeCommand("setContext", xmlViewVisibleContext, visible);
+}
+
+/** Activates the tab of a diagram, for example one whose menu was opened. */
+async function revealDiagramTab(uri: Uri): Promise<void> {
+	for (const group of window.tabGroups.all) {
+		for (const tab of group.tabs) {
+			if (
+				tab.input instanceof TabInputCustom &&
+				tab.input.uri.toString() === uri.toString()
+			) {
+				if (!(group.isActive && tab.isActive)) {
+					await commands.executeCommand(
+						"vscode.openWith",
+						uri,
+						tab.input.viewType,
+						group.viewColumn
+					);
+				}
+				return;
+			}
+		}
+	}
 }
 
 async function focusXmlView(): Promise<void> {

@@ -153,7 +153,7 @@ When an agent edits the XML, the change shows up in the open diagram right away,
 
 A text editor next to the diagram adds an entry to the navigation history each time you switch between the two, so _Go Back_ steps through them instead of returning to your code.
 The view _Draw.io XML_ avoids that, as it is a view in the panel and not an editor.
-Show it with `Draw.io: Show Diagram XML` or the setting `hediet.vscode-drawio.xmlView`, and drag it to a side bar if you like.
+Show it with the button in the title bar of a Draw.io editor, which hides it again, with _Show Diagram XML_ in the menu of the editor's tab or in the _Extras_ menu of Draw.io (not in the Draw.io Inline Editor), with `Draw.io: Show Diagram XML` or the setting `hediet.vscode-drawio.xmlView`, and drag it to a side bar if you like.
 
 -   It shows the XML of the active Draw.io editor, also of the _Draw.io Inline Editor_, follows you to other diagrams and updates as the diagram changes.
 -   The XML of `.drawio` files can be edited there. An edit is applied once you pause typing and the XML is well-formed. Changes of the diagram wait while you type, and are merged with your edit if they are in other parts of the XML.
