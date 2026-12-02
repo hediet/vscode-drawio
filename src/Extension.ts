@@ -7,6 +7,7 @@ import { DrawioEditorService } from "./DrawioEditorService";
 import { LinkCodeWithSelectedNodeService } from "./features/CodeLinkFeature";
 import { EditDiagramAsTextFeature } from "./features/EditDiagramAsTextFeature";
 import { LiveshareFeature } from "./features/LiveshareFeature";
+import { DiagramXmlView } from "./features/xmlView/DiagramXmlView";
 import { DrawioClientFactory } from "./DrawioClient";
 import { registerFailableCommand } from "./utils/registerFailableCommand";
 
@@ -35,6 +36,9 @@ export class Extension {
 	);
 	private readonly liveshareFeature = this.dispose.track(
 		new LiveshareFeature(this.editorService, this.config)
+	);
+	private readonly diagramXmlView = this.dispose.track(
+		new DiagramXmlView(this.editorService, this.context.extensionUri)
 	);
 
 	constructor(private readonly context: vscode.ExtensionContext) {

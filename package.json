@@ -128,6 +128,16 @@
 		],
 		"commands": [
 			{
+				"command": "hediet.vscode-drawio.showXmlView",
+				"title": "Show Diagram XML",
+				"category": "Draw.io"
+			},
+			{
+				"command": "hediet.vscode-drawio.hideXmlView",
+				"title": "Hide Diagram XML",
+				"category": "Draw.io"
+			},
+			{
 				"command": "hediet.vscode-drawio.convert",
 				"title": "Convert To...",
 				"category": "Draw.io"
@@ -277,6 +287,13 @@
 						"title": "Code Link Enabled",
 						"description": "When activated, selecting a node will navigate to an associated code section.",
 						"order": 20
+					},
+					"hediet.vscode-drawio.xmlView": {
+						"type": "boolean",
+						"default": false,
+						"title": "Diagram XML View",
+						"markdownDescription": "Shows the view *Draw.io XML* in the panel. It shows the XML of the active Draw.io editor and updates it as the diagram changes. The XML of `.drawio` files can be edited there; that of `.drawio.svg` and `.drawio.png` files is read-only. Unlike a second text editor for the file, focusing the view adds no entries to the navigation history (*Go Back*). The view can be moved to a side bar.",
+						"order": 21
 					},
 					"hediet.vscode-drawio.config": {
 						"type": "object",
@@ -641,6 +658,29 @@
 				{
 					"when": "false",
 					"command": "hediet.vscode-drawio.linkFileWithSelectedNode"
+				},
+				{
+					"when": "config.hediet.vscode-drawio.xmlView",
+					"command": "hediet.vscode-drawio.hideXmlView"
+				}
+			]
+		},
+		"viewsContainers": {
+			"panel": [
+				{
+					"id": "hediet-vscode-drawio-xml",
+					"title": "Draw.io XML",
+					"icon": "media/xml-view/icon.svg"
+				}
+			]
+		},
+		"views": {
+			"hediet-vscode-drawio-xml": [
+				{
+					"type": "webview",
+					"id": "hediet.vscode-drawio.xmlView",
+					"name": "Diagram XML",
+					"when": "config.hediet.vscode-drawio.xmlView"
 				}
 			]
 		}
@@ -648,7 +688,7 @@
 	"scripts": {
 		"run-script": "node ./scripts/run-script",
 		"lint": "echo 'add linting'",
-		"test-unit": "node --test test/drawio-configuration/drawioConfiguration.test.js test/drawio-client/deferredReloads.test.js test/codeblock-editor/markdownCodeBlockEditor.test.js test/inline-editor/markdownEditor.test.js",
+		"test-unit": "node --test test/drawio-configuration/drawioConfiguration.test.js test/drawio-client/deferredReloads.test.js test/xml-view/xmlView.test.js test/codeblock-editor/markdownCodeBlockEditor.test.js test/inline-editor/markdownEditor.test.js",
 		"_lint": "yarn run-script check-version && prettier --check ./src",
 		"build": "yarn build-extension && yarn build-plugins && yarn package-extension",
 		"build-extension": "webpack --mode production",

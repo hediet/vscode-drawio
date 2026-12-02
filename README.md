@@ -149,6 +149,17 @@ When an agent edits the XML, the change shows up in the open diagram right away,
 
 ![](./docs/drawio-xml.gif)
 
+### The Draw.io XML View
+
+A text editor next to the diagram adds an entry to the navigation history each time you switch between the two, so _Go Back_ steps through them instead of returning to your code.
+The view _Draw.io XML_ avoids that, as it is a view in the panel and not an editor.
+Show it with `Draw.io: Show Diagram XML` or the setting `hediet.vscode-drawio.xmlView`, and drag it to a side bar if you like.
+
+-   It shows the XML of the active Draw.io editor, follows you to other diagrams and updates as the diagram changes.
+-   The XML of `.drawio` files can be edited there. An edit is applied once you pause typing and the XML is well-formed. Changes of the diagram wait while you type, and are merged with your edit if they are in other parts of the XML.
+-   Compressed pages are shown decompressed and XML on one line is indented; an edit saves the XML as the view shows it.
+-   The XML of `.drawio.svg` and `.drawio.png` files is read-only there.
+
 ## Exporting Diagrams From Other Extensions
 
 Other extensions, keybindings and automations can export a diagram file to SVG, PNG or `.drawio` without opening it and without prompts:
