@@ -50,13 +50,42 @@
       let autosaveTimer = null;
       let sourceDescriptor = null; // set when converting mermaid/plantuml source
       let showTemplatePicker = false; // show template dialog after loading blank diagram
+      let pendingMerges = 0; // merges of outside changes that draw.io has not answered yet
+      let mergeTimeout = null;
+
+      // Merges a change of the document from outside (another editor, the
+      // view "Draw.io XML", a revert) into the loaded diagram. This keeps the
+      // undo history and the view, and the autosaves of the merge don't write
+      // draw.io's form of the XML over the document.
+      function mergeOutsideChange(xml)
+      {
+        pendingMerges++;
+        // draw.io does not answer a merge it cannot read
+        if (mergeTimeout) clearTimeout(mergeTimeout);
+        mergeTimeout = setTimeout(function()
+        {
+          mergeTimeout = null;
+          pendingMerges = 0;
+        }, 5000);
+        frame.contentWindow.postMessage(JSON.stringify({
+          action: 'merge',
+          xml: xml
+        }), '*');
+      }
 
       // Receive initial data from the extension
       window.addEventListener('message', function(event)
       {
         const msg = event.data;
 
-        if (msg.type === 'loadDiagram')
+        if (msg.type === 'loadDiagram' && editorReady && mode === 'customEditor')
+        {
+          if (msg.xml !== currentXml)
+          {
+            mergeOutsideChange(msg.xml);
+          }
+        }
+        else if (msg.type === 'loadDiagram')
         {
           currentXml = msg.xml;
           sourceDescriptor = null;
@@ -202,8 +231,22 @@
             }
             break;
 
+          case 'merge':
+            pendingMerges = Math.max(0, pendingMerges - 1);
+            if (pendingMerges === 0 && mergeTimeout)
+            {
+              clearTimeout(mergeTimeout);
+              mergeTimeout = null;
+            }
+            break;
+
           case 'autosave':
             currentXml = msg.xml;
+            if (pendingMerges > 0)
+            {
+              // The diagram took in the document's own content
+              break;
+            }
             if (!modified)
             {
               modified = true;

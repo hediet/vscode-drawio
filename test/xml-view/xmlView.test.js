@@ -358,7 +358,26 @@ function createHost() {
 		},
 	};
 
-	function addEditor(fileName, text) {
+	// The Draw.io Inline Editors (drawio-inline-editor.drawioEditor): custom
+	// text editors of .drawio files outside of DrawioEditorService.
+	const inlineEditors = new Set();
+	const inlineListeners = [];
+	const inlineDrawioEditors = {
+		get all() {
+			return [...inlineEditors];
+		},
+		onDidChange: (listener) => {
+			inlineListeners.push(listener);
+			return { dispose() {} };
+		},
+	};
+	const fireInlineChange = () => {
+		for (const l of inlineListeners) {
+			l();
+		}
+	};
+
+	function addDocument(fileName, text) {
 		const uri = {
 			path: "/w/" + fileName,
 			scheme: "file",
@@ -372,6 +391,29 @@ function createHost() {
 			getText: () => doc.text,
 		};
 		documents.set(uri.toString(), doc);
+		return { uri, doc };
+	}
+
+	function addInlineEditor(fileName, text) {
+		const { doc } = addDocument(fileName, text);
+		const inline = { document: doc, isActive: false };
+		inlineEditors.add(inline);
+		fireInlineChange();
+		return {
+			doc,
+			setActive: (value) => {
+				inline.isActive = value;
+				fireInlineChange();
+			},
+			close: () => {
+				inlineEditors.delete(inline);
+				fireInlineChange();
+			},
+		};
+	}
+
+	function addEditor(fileName, text) {
+		const { uri, doc } = addDocument(fileName, text);
 		const editor = {
 			uri,
 			document: { kind: "text", document: doc },
@@ -437,7 +479,11 @@ function createHost() {
 		});
 	}
 
-	const view = new DiagramXmlView(editorService, { path: "/ext" });
+	const view = new DiagramXmlView(
+		editorService,
+		{ path: "/ext" },
+		inlineDrawioEditors
+	);
 	const webviewView = {
 		description: undefined,
 		webview: {
@@ -460,6 +506,7 @@ function createHost() {
 		appliedEdits,
 		addEditor,
 		addPngEditor,
+		addInlineEditor,
 		activate,
 		setText,
 		close: (editor) => mobx.runInAction(() => openedEditors.delete(editor)),
@@ -569,6 +616,73 @@ test("the view keeps the last diagram while the view has the focus, until it clo
 		host.posted.map((m) => m.type),
 		["empty"]
 	);
+});
+
+test("the view follows a Draw.io Inline Editor, also one that was active before the view", async () => {
+	const host = createHost();
+	// sample.drawio is open in the Draw.io Inline Editor before the view shows.
+	const inline = host.addInlineEditor("sample.drawio", multiLineFile);
+	inline.setActive(true);
+	await host.send({ type: "ready" });
+
+	const shown = host.posted.filter((m) => m.type === "show");
+	assert.deepEqual(
+		host.posted.map((m) => m.type),
+		["show"]
+	);
+	assert.equal(shown[0].name, "sample.drawio");
+	assert.equal(shown[0].text, multiLineFile.replace(/\r\n/g, "\n"));
+	assert.equal(shown[0].readOnly, false);
+
+	// An edit in the view goes to the document, which the inline editor loads.
+	host.posted.length = 0;
+	const edited = shown[0].text.replace('name="Page-1"', 'name="Renamed"');
+	await host.send({
+		type: "edit",
+		uri: inline.doc.uri.toString(),
+		text: edited,
+		seq: 1,
+	});
+	await sleep(250);
+	assert.equal(inline.doc.text, edited.replace(/\n/g, "\r\n"));
+	assert.deepEqual(plain(host.posted), [{ type: "applied", seq: 1 }]);
+
+	// The inline editor writes a change of the diagram to the document.
+	host.posted.length = 0;
+	host.setText(inline.doc, multiLineFile.replace('id="0"', 'id="0" new="1"'));
+	await sleep(250);
+	assert.deepEqual(
+		host.posted.map((m) => m.type),
+		["show"]
+	);
+	assert.match(host.posted[0].text, /new="1"/);
+
+	// Focusing the view leaves no editor active: the view keeps the diagram.
+	host.posted.length = 0;
+	inline.setActive(false);
+	await sleep(50);
+	assert.deepEqual(plain(host.posted), []);
+
+	// Another Draw.io editor becomes active, then the inline editor again.
+	const { editor } = host.addEditor(
+		"other.drawio",
+		multiLineFile.replace("Page-1", "Page-B")
+	);
+	host.activate(editor);
+	await sleep(50);
+	assert.equal(host.posted.at(-1).name, "other.drawio");
+	host.activate(undefined);
+	inline.setActive(true);
+	await sleep(50);
+	assert.equal(host.posted.at(-1).name, "sample.drawio");
+
+	// While the view has the focus, the last editor stays, until it closes.
+	inline.setActive(false);
+	await sleep(50);
+	assert.equal(host.posted.at(-1).name, "sample.drawio");
+	inline.close();
+	await sleep(50);
+	assert.equal(host.posted.at(-1).type, "empty");
 });
 
 test("the XML of a .drawio.svg is read-only and edits of it are refused", async () => {

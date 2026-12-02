@@ -15,6 +15,10 @@ import {
 	WorkspaceEdit,
 } from "vscode";
 import { DrawioEditor, DrawioEditorService } from "../../DrawioEditorService";
+import type {
+	InlineDrawioEditor,
+	InlineDrawioEditors,
+} from "../../inline-editor/inlineDrawioEditors";
 import { basename } from "path";
 import {
 	getDiagramXmlFromPng,
@@ -43,6 +47,23 @@ export type XmlViewMessage =
 	| { type: "applied"; seq: number }
 	| { type: "applyFailed"; seq: number; message: string };
 
+/** The text document of a Draw.io Inline Editor, which the view follows as a Draw.io editor. */
+interface InlineTarget {
+	readonly uri: Uri;
+	readonly document: {
+		readonly kind: "text";
+		readonly document: TextDocument;
+	};
+	readonly inline: InlineDrawioEditor;
+}
+
+/** The editor whose diagram the view shows. */
+type XmlViewTarget = DrawioEditor | InlineTarget;
+
+function isInline(target: XmlViewTarget): target is InlineTarget {
+	return "inline" in target;
+}
+
 /** Messages from the webview of the view. */
 type XmlViewRequest =
 	| { type: "ready" }
@@ -60,7 +81,13 @@ export class DiagramXmlView implements WebviewViewProvider {
 	private view: WebviewView | undefined;
 	/** Whether the script of the webview listens for messages. */
 	private isViewReady = false;
-	private target: DrawioEditor | undefined;
+	private target: XmlViewTarget | undefined;
+	/** The editor that was active last; the view keeps it while it is open. */
+	private lastActive: XmlViewTarget | undefined;
+	private readonly inlineTargets = new WeakMap<
+		InlineDrawioEditor,
+		InlineTarget
+	>();
 	private readonly targetDisposables: { dispose(): void }[] = [];
 	/** What the webview shows of the target, with `\n` line breaks. */
 	private shownText: string | undefined;
@@ -73,7 +100,11 @@ export class DiagramXmlView implements WebviewViewProvider {
 
 	constructor(
 		private readonly editorService: DrawioEditorService,
-		private readonly extensionUri: Uri
+		private readonly extensionUri: Uri,
+		private readonly inlineEditors: Pick<
+			InlineDrawioEditors,
+			"all" | "onDidChange"
+		>
 	) {
 		this.dispose.track(
 			window.registerWebviewViewProvider(xmlViewId, this, {
@@ -84,22 +115,14 @@ export class DiagramXmlView implements WebviewViewProvider {
 		);
 
 		this.dispose.track({
-			dispose: autorun(
-				() => {
-					const active = this.editorService.activeDrawioEditor;
-					const last = this.editorService.lastActiveDrawioEditor;
-					// Focusing the view or a text editor leaves no Draw.io
-					// editor active; the view keeps the last one while it is open.
-					const target =
-						active ??
-						(last && this.editorService.openedEditors.has(last)
-							? last
-							: undefined);
-					this.setTarget(target);
-				},
-				{ name: "Follow the Draw.io editor in the XML view" }
-			),
+			dispose: autorun(() => this.updateTarget(), {
+				name: "Follow the Draw.io editor in the XML view",
+			}),
 		});
+		// The Draw.io Inline Editors are not editors of DrawioEditorService.
+		this.dispose.track(
+			this.inlineEditors.onDidChange(() => this.updateTarget())
+		);
 
 		this.dispose.track(
 			workspace.onDidChangeTextDocument((e) => {
@@ -156,7 +179,55 @@ export class DiagramXmlView implements WebviewViewProvider {
 		});
 	}
 
-	private setTarget(editor: DrawioEditor | undefined): void {
+	private updateTarget(): void {
+		const activeInline = this.inlineEditors.all.find((e) => e.isActive);
+		const active: XmlViewTarget | undefined =
+			this.editorService.activeDrawioEditor ??
+			(activeInline && this.getInlineTarget(activeInline));
+		if (active) {
+			this.lastActive = active;
+		} else if (this.lastActive && !this.isOpen(this.lastActive)) {
+			this.lastActive = undefined;
+		}
+		// Focusing the view or a text editor leaves no Draw.io editor active;
+		// the view keeps the last one while it is open.
+		this.setTarget(active ?? this.lastActive);
+	}
+
+	private getInlineTarget(inline: InlineDrawioEditor): InlineTarget {
+		let target = this.inlineTargets.get(inline);
+		if (!target) {
+			target = {
+				uri: inline.document.uri,
+				document: { kind: "text", document: inline.document },
+				inline,
+			};
+			this.inlineTargets.set(inline, target);
+		}
+		return target;
+	}
+
+	private isOpen(target: XmlViewTarget): boolean {
+		return isInline(target)
+			? this.inlineEditors.all.includes(target.inline)
+			: this.editorService.openedEditors.has(target);
+	}
+
+	/** The open editor of a file, a Draw.io editor or a Draw.io Inline Editor. */
+	private findOpenTarget(uri: string): XmlViewTarget | undefined {
+		const editor = [...this.editorService.openedEditors].find(
+			(e) => e.uri.toString() === uri
+		);
+		if (editor) {
+			return editor;
+		}
+		const inline = this.inlineEditors.all.find(
+			(e) => e.document.uri.toString() === uri
+		);
+		return inline && this.getInlineTarget(inline);
+	}
+
+	private setTarget(editor: XmlViewTarget | undefined): void {
 		if (editor === this.target) {
 			return;
 		}
@@ -166,7 +237,7 @@ export class DiagramXmlView implements WebviewViewProvider {
 		this.shownText = undefined;
 		this.pngXml = undefined;
 
-		if (editor && editor.document.kind === "drawio") {
+		if (editor && !isInline(editor) && editor.document.kind === "drawio") {
 			// The PNG is binary: its XML comes from the file and, once the
 			// diagram changed, from the Draw.io editor.
 			this.targetDisposables.push(
@@ -291,9 +362,7 @@ export class DiagramXmlView implements WebviewViewProvider {
 		if (msg.type !== "edit") {
 			return;
 		}
-		const editor = [...this.editorService.openedEditors].find(
-			(e) => e.uri.toString() === msg.uri
-		);
+		const editor = this.findOpenTarget(msg.uri);
 		if (
 			!editor ||
 			editor.document.kind !== "text" ||
@@ -325,7 +394,8 @@ export class DiagramXmlView implements WebviewViewProvider {
 			text
 		);
 		// DrawioEditorProviderText sees the change of the document and merges
-		// it into the diagram, as for an edit in a text editor of the file.
+		// it into the diagram, as for an edit in a text editor of the file; the
+		// Draw.io Inline Editor loads the diagram again.
 		const applied = await workspace.applyEdit(edit);
 		if (applied) {
 			this.post({ type: "applied", seq: msg.seq });
@@ -348,12 +418,12 @@ export class DiagramXmlView implements WebviewViewProvider {
 	}
 }
 
-function isReadOnly(editor: DrawioEditor, kind: XmlViewFileKind): boolean {
+function isReadOnly(editor: XmlViewTarget, kind: XmlViewFileKind): boolean {
 	return kind !== "drawio" || readOnlySchemes.has(editor.uri.scheme);
 }
 
 function getNotes(
-	editor: DrawioEditor,
+	editor: XmlViewTarget,
 	kind: XmlViewFileKind,
 	display: ReturnType<typeof toDisplayXml>
 ): string[] {
