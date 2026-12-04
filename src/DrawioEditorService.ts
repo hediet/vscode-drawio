@@ -35,13 +35,16 @@ export interface ExportOptions {
 	/** Defaults to the source with the extension of the format. */
 	destination?: Uri | string;
 	/** Defaults to the extension of the destination, else svg. */
-	format?: "svg" | "png" | "drawio";
+	format?: "svg" | "png" | "drawio" | "vsdx";
 	/** Replaces an existing destination file. Defaults to false. */
 	overwrite?: boolean;
 }
 
-const exportFormats = ["svg", "png", "drawio"];
+const exportFormats = ["svg", "png", "drawio", "vsdx"];
 const exportTimeoutMs = 60_000;
+// The online Draw.io does not load the custom plugins, which export VSDX
+const vsdxNeedsOfflineMessage =
+	"Exporting to Visio (.vsdx) needs the offline version of Draw.io: turn on the setting hediet.vscode-drawio.offline.";
 
 export class DrawioEditorService {
 	public readonly dispose = Disposable.fn();
@@ -226,8 +229,14 @@ export class DrawioEditorService {
 			.toLowerCase();
 		if (!exportFormats.includes(format)) {
 			throw new Error(
-				`Invalid format "${format}"! Use "svg", "png" or "drawio".`
+				`Invalid format "${format}"! Use "svg", "png", "drawio" or "vsdx".`
 			);
+		}
+		if (
+			format === "vsdx" &&
+			this.config.getDiagramConfig(source).mode.kind !== "offline"
+		) {
+			throw new Error(vsdxNeedsOfflineMessage);
 		}
 		const destination =
 			destinationOption ??
@@ -458,7 +467,7 @@ export class DrawioEditor {
 	}
 
 	public async exportTo(targetExtension: string): Promise<void> {
-		// Exports the page that is visible in the editor
+		// Exports the page that is visible in the editor (all pages for .vsdx)
 		const buffer = await this.drawioClient.export(targetExtension, true);
 		const targetUri = await window.showSaveDialog({
 			defaultUri: this.getUriWithExtension(targetExtension),
@@ -509,9 +518,20 @@ export class DrawioEditor {
 				label: ".drawio",
 				description: "Exports the diagram to a drawio file",
 			},
+			{
+				label: ".vsdx",
+				description:
+					this.config.mode.kind === "offline"
+						? "Exports all pages to a Visio file"
+						: "Exports to a Visio file, only with the offline version of Draw.io",
+			},
 		]);
 
 		if (!result) {
+			return;
+		}
+		if (result.label === ".vsdx" && this.config.mode.kind !== "offline") {
+			await window.showErrorMessage(vsdxNeedsOfflineMessage);
 			return;
 		}
 		await this.exportTo(result.label);
