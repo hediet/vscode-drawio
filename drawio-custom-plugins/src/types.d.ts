@@ -1,8 +1,10 @@
 
 declare type CustomDrawioAction = UpdateVerticesAction | AddVerticesAction | GetVerticesAction
-    | LinkSelectedNodeWithDataAction | NodeSelectionEnabledAction | UpdateLiveshareViewState;
+    | LinkSelectedNodeWithDataAction | NodeSelectionEnabledAction | UpdateLiveshareViewState
+    | ExportVsdxAction;
 declare type CustomDrawioEvent = NodeSelectedEvent | GetVerticesResultEvent
-    | UpdateLocalStorage | PluginLoaded | CursorChangedEvent | SelectionChangedEvent | FocusChangedEvent | InvokeCommandEvent | SelectionRectangleChangedEvent;
+    | UpdateLocalStorage | PluginLoaded | CursorChangedEvent | SelectionChangedEvent | FocusChangedEvent | InvokeCommandEvent | SelectionRectangleChangedEvent
+    | ExportVsdxEvent;
 
 declare interface InvokeCommandEvent {
     event: "invokeCommand";
@@ -27,6 +29,18 @@ declare interface UpdateVerticesAction {
 declare interface AddVerticesAction {
     action: "addVertices";
     vertices: { label: string }[];
+}
+
+declare interface ExportVsdxAction {
+    action: "exportVsdx";
+}
+
+/** The response to ExportVsdxAction: the base64 data of the file, or the error. */
+declare interface ExportVsdxEvent {
+    event: "exportVsdx";
+    message: ExportVsdxAction;
+    data?: string;
+    error?: string;
 }
 
 declare interface GetVerticesAction {

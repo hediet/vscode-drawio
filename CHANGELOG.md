@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- _Export To..._ exports to Visio (`.vsdx`), with all pages, and so does the command `hediet.vscode-drawio.export` with the format `vsdx` [#126](https://github.com/hediet/vscode-drawio/issues/126). It uses the VSDX exporter that Draw.io removed after v26.0.16, restored and fixed by [draw2visio](https://github.com/KYBT-Consulting/draw2visio), and works only with the offline version of Draw.io (`hediet.vscode-drawio.offline` on, the default)
+
 ## [1.22.0]
 
 ### Added
