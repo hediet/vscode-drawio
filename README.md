@@ -114,6 +114,18 @@ The dialog stores them in your user settings, in this setting or in the setting 
 API keys of the AI options (`gptApiKey`, `geminiApiKey` and `claudeApiKey`) are stored in the secret storage of VS Code instead, and keys in the settings move there when you apply the dialog.
 Options that the workspace settings set are not shown in the dialog, as they win over your user settings; change them in the workspace settings.
 
+## Ctrl+Tab and Your Keybindings
+
+In the offline Draw.io editor, `Ctrl+Tab` and `Ctrl+Shift+Tab` run your keybindings, as in any other editor.
+In the online editor and the Draw.io editors in Markdown files, VS Code does not see the keys, so the extension runs a command for these chords: VS Code's default one, or the one you set in `hediet.vscode-drawio.ctrlTabCommands`, for example:
+
+```json
+"hediet.vscode-drawio.ctrlTabCommands": {
+    "ctrl+tab": "workbench.action.nextEditor",
+    "ctrl+shift+tab": "workbench.action.previousEditor"
+}
+```
+
 ## Inline Diagrams in VS Code's Markdown Editor (Experimental, Insiders only)
 
 VS Code Insiders ships an experimental WYSIWYG Markdown editor (`View: Reopen Editor With... > Markdown Editor`).

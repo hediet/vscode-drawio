@@ -283,6 +283,28 @@
 						"description": "The app to use when offline mode is disabled.",
 						"order": 11
 					},
+					"hediet.vscode-drawio.ctrlTabCommands": {
+						"type": "object",
+						"scope": "application",
+						"properties": {
+							"ctrl+tab": {
+								"type": "string",
+								"description": "The command of Ctrl+Tab."
+							},
+							"ctrl+shift+tab": {
+								"type": "string",
+								"description": "The command of Ctrl+Shift+Tab."
+							}
+						},
+						"additionalProperties": false,
+						"default": {
+							"ctrl+tab": "workbench.action.quickOpenPreviousRecentlyUsedEditorInGroup",
+							"ctrl+shift+tab": "workbench.action.quickOpenLeastRecentlyUsedEditorInGroup"
+						},
+						"title": "Ctrl+Tab Commands",
+						"markdownDescription": "The VS Code commands that `Ctrl+Tab` and `Ctrl+Shift+Tab` run in the online Draw.io editor and in the Draw.io editors in Markdown files. VS Code does not see the keys pressed in these editors, so your keybindings do not apply there: set the commands of your keybindings here, for example `workbench.action.nextEditor`, or an empty text to leave the key to Draw.io. In the offline Draw.io editor, your keybindings apply.",
+						"order": 12
+					},
 					"hediet.vscode-drawio.codeLinkActivated": {
 						"type": "boolean",
 						"default": false,

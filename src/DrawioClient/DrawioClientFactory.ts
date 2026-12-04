@@ -18,7 +18,10 @@ import {
 } from "../drawioConfiguration";
 import { DeferredReloads } from "./DeferredReloads";
 import { Config, DiagramConfig } from "../Config";
-import { VSCODE_PASSTHROUGH_KEYS } from "../vscodeShortcuts";
+import {
+	getFramePassThroughKeys,
+	VSCODE_PASSTHROUGH_KEYS,
+} from "../vscodeShortcuts";
 import { appendEmbedParams } from "../utils/appendEmbedParams";
 import html from "./webview-content.html";
 import { formatValue } from "../utils/formatValue";
@@ -79,6 +82,10 @@ export class DrawioClientFactory {
 				config.showConnectHandle;
 				config.resizeImages;
 				config.drawioConfig;
+				if (config.mode.kind === "online") {
+					// Only the online frame gets the commands of Ctrl+Tab
+					config.ctrlTabCommands;
+				}
 				// Reload on theme/appearance SETTING changes, but NOT on system
 				// dark-mode changes: getHtml reads config.resolvedTheme untracked, so
 				// an OS appearance change is handled live by draw.io's dark=auto
@@ -132,9 +139,13 @@ export class DrawioClientFactory {
 					zoomFactor: config.zoomFactor,
 					globalVars: (config.globalVars as Record<string, string>) ?? undefined,
 					// Chords draw.io should forward to VS Code instead of handling
-					// itself (online/cross-origin path; offline uses the injected
-					// keydown listener in webview-content.html). See vscodeShortcuts.ts.
-					passThroughKeys: VSCODE_PASSTHROUGH_KEYS,
+					// itself. Offline, VS Code gets the keys of the webview, so
+					// Ctrl+Tab reaches it and runs the user's keybindings; the
+					// online frame needs the commands of the setting for it. See
+					// vscodeShortcuts.ts.
+					passThroughKeys: config.mode.kind === "offline"
+						? VSCODE_PASSTHROUGH_KEYS
+						: getFramePassThroughKeys(config.ctrlTabCommands),
 					// The VS Code webview blocks new windows/tabs: draw.io forwards
 					// link clicks via {event:'openLink'} (handled below) instead of
 					// window.open. (Print can't work in the sandbox either — it needs

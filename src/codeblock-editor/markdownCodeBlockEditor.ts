@@ -21,8 +21,8 @@ import { sha256 } from "js-sha256";
 import { Config, DiagramConfig } from "../Config";
 import { DrawioLibrarySection, simpleDrawioLibrary } from "../DrawioClient";
 import {
-	VSCODE_PASSTHROUGH_COMMANDS,
-	VSCODE_PASSTHROUGH_KEYS,
+	getFramePassThroughKeys,
+	getPassThroughCommands,
 	isExternalLink,
 } from "../vscodeShortcuts";
 import { withConfigSetting } from "../drawioConfiguration";
@@ -181,6 +181,9 @@ export function createMarkdownCodeBlockEditorsApi(
 			const diagramConfig = documentUri
 				? config.getDiagramConfig(documentUri)
 				: undefined;
+			const passThroughCommands = getPassThroughCommands(
+				getFramePassThroughKeys(diagramConfig?.ctrlTabCommands)
+			);
 			return transport.onDidReceiveMessage((raw) => {
 				const message = raw as GuestToHostMessage;
 				switch (message?.type) {
@@ -197,7 +200,7 @@ export function createMarkdownCodeBlockEditorsApi(
 					case "command":
 						// The guest runs untrusted diagram content: only run the
 						// chords we deliberately hand back to VS Code.
-						if (VSCODE_PASSTHROUGH_COMMANDS.has(message.command)) {
+						if (passThroughCommands.has(message.command)) {
 							vscode.commands.executeCommand(message.command);
 						}
 						break;
@@ -232,6 +235,9 @@ async function buildGuestConfig(
 		infoString.trim().split(/\s+/).slice(1).join(" ")
 	);
 	const theme = dc.resolvedTheme;
+	// VS Code does not see the keys of the guest, so Ctrl+Tab runs the command
+	// of the setting.
+	const passThroughKeys = getFramePassThroughKeys(dc.ctrlTabCommands);
 
 	let libraries: DrawioLibrarySection[] = [];
 	try {
@@ -283,7 +289,7 @@ async function buildGuestConfig(
 		globalVars: (dc.globalVars as Record<string, string>) ?? undefined,
 		// Online (cross-origin) path: Draw.io itself intercepts these chords
 		// and reports them as {event:'shortcut'}; offline the guest does it.
-		passThroughKeys: VSCODE_PASSTHROUGH_KEYS,
+		passThroughKeys,
 		// The iframe cannot open windows: links come back as {event:'openLink'}.
 		suppressNewWindows: true,
 		showTooltipIcons: dc.showTooltipIcons || undefined,
@@ -329,7 +335,7 @@ async function buildGuestConfig(
 		urlParams,
 		drawioConfig,
 		localStorage: dc.mode.kind === "offline" ? dc.localStorage : {},
-		passThroughKeys: VSCODE_PASSTHROUGH_KEYS,
+		passThroughKeys,
 		locked: attrs.locked,
 		fixedHeight: attrs.height,
 		diagramPadding,

@@ -4,9 +4,11 @@ import * as fs from "fs";
 import * as crypto from "crypto";
 import { Config } from "../Config";
 import {
-	VSCODE_PASSTHROUGH_COMMANDS,
-	VSCODE_PASSTHROUGH_KEYS,
+	CtrlTabCommands,
+	getFramePassThroughKeys,
+	getPassThroughCommands,
 	isExternalLink,
+	PassThroughKey,
 } from "../vscodeShortcuts";
 import { withConfigSetting } from "../drawioConfiguration";
 import { appendEmbedParams } from "../utils/appendEmbedParams";
@@ -229,7 +231,7 @@ function getDrawioUserConfig(
 		// Chords draw.io should forward to VS Code instead of handling itself
 		// (online/cross-origin path; offline uses the injected script). See
 		// vscodeShortcuts.ts.
-		passThroughKeys: VSCODE_PASSTHROUGH_KEYS,
+		passThroughKeys: getPassThroughKeys(),
 		// The VS Code webview blocks new windows/tabs: draw.io forwards link
 		// clicks via {event:'openLink'} instead of window.open. See
 		// Editor.suppressNewWindows.
@@ -265,7 +267,7 @@ function handleForwardedMessage(msg: { type: string; command?: string; href?: st
 	if (msg.type === "vscodeShortcut" && msg.command) {
 		// Any frame in the webview can post this (the webview cannot always
 		// tell the frames apart), so only the pass-through chords' commands run.
-		if (VSCODE_PASSTHROUGH_COMMANDS.has(msg.command)) {
+		if (getPassThroughCommands(getPassThroughKeys()).has(msg.command)) {
 			vscode.commands.executeCommand(msg.command);
 		}
 		return true;
@@ -336,6 +338,16 @@ function isOfflineMode(): boolean {
 		.get<boolean>("offline", true);
 }
 
+/**
+ * The chords draw.io hands back to VS Code. VS Code does not see the keys of
+ * the frames of the inline editors, so Ctrl+Tab runs the command of the setting.
+ */
+function getPassThroughKeys(): PassThroughKey[] {
+	return getFramePassThroughKeys(vscode.workspace
+		.getConfiguration(DRAWIO_CONFIG_SECTION)
+		.get<CtrlTabCommands>("ctrlTabCommands"));
+}
+
 /** The configured online draw.io URL (trailing slashes stripped), per the shared setting. */
 function getOnlineUrl(): string {
 	const url = vscode.workspace
@@ -360,7 +372,7 @@ async function getEditorUrl(context: vscode.ExtensionContext): Promise<string> {
 		const webappRoot = path.join(context.extensionPath, "drawio", "src", "main", "webapp");
 		if (fs.existsSync(webappRoot)) {
 			if (!localServer) {
-				localServer = createLocalServer(webappRoot);
+				localServer = createLocalServer(webappRoot, getPassThroughKeys);
 			}
 			// Also waits for a start that is still in progress
 			const port = await localServer.start();
@@ -420,7 +432,7 @@ export function activate(context: vscode.ExtensionContext): { extendMarkdownIt: 
 			const webappRoot = path.join(context.extensionPath, "drawio", "src", "main", "webapp");
 			if (fs.existsSync(webappRoot)) {
 				if (!localServer) {
-					localServer = createLocalServer(webappRoot);
+					localServer = createLocalServer(webappRoot, getPassThroughKeys);
 				}
 				localServer.start().catch(err =>
 					console.error("drawio-inline-editor: failed to pre-start local server:", err)
