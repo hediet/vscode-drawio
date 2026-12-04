@@ -22,6 +22,7 @@ import {
 	serializerWithDefault,
 	VsCodeSetting,
 } from "./vscode-utils/VsCodeSetting";
+import type { CtrlTabCommands } from "./vscodeShortcuts";
 import * as packageJson from "../package.json";
 
 const extensionId = "hediet.vscode-drawio";
@@ -486,6 +487,23 @@ export class DiagramConfig {
 		} else {
 			return { kind: "online", url: this._onlineUrl.get() };
 		}
+	}
+
+	// #endregion
+
+	// #region Ctrl+Tab Commands
+
+	// An application setting: the frames may ask the extension to run these
+	// commands, so a workspace cannot set them.
+	private readonly _ctrlTabCommands = new VsCodeSetting(
+		`${extensionId}.ctrlTabCommands`,
+		{ serializer: serializerWithDefault<CtrlTabCommands>({}) }
+	);
+
+	/** The commands of Ctrl+Tab where VS Code does not see the keys. */
+	@computed
+	public get ctrlTabCommands(): CtrlTabCommands {
+		return this._ctrlTabCommands.get();
 	}
 
 	// #endregion

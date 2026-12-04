@@ -119,6 +119,18 @@ The dialog stores them in your user settings, in this setting or in the setting 
 API keys of the AI options (`gptApiKey`, `geminiApiKey` and `claudeApiKey`) are stored in the secret storage of VS Code instead, and keys in the settings move there when you apply the dialog.
 Options that the workspace settings set are not shown in the dialog, as they win over your user settings; change them in the workspace settings.
 
+## Ctrl+Tab and Your Keybindings
+
+In the offline Draw.io editor, `Ctrl+Tab` and `Ctrl+Shift+Tab` run your keybindings, as in any other editor.
+In the online editor and the Draw.io editors in Markdown files, VS Code does not see the keys, so the extension runs a command for these chords: VS Code's default one, or the one you set in `hediet.vscode-drawio.ctrlTabCommands`, for example:
+
+```json
+"hediet.vscode-drawio.ctrlTabCommands": {
+    "ctrl+tab": "workbench.action.nextEditor",
+    "ctrl+shift+tab": "workbench.action.previousEditor"
+}
+```
+
 ## Inline Diagrams in VS Code's Markdown Editor (Experimental, Insiders only)
 
 VS Code Insiders ships an experimental WYSIWYG Markdown editor (`View: Reopen Editor With... > Markdown Editor`).
@@ -153,6 +165,17 @@ The same goes for AI assistants: the file is a visual diagram for you and plain 
 When an agent edits the XML, the change shows up in the open diagram right away, and in a pull request it can read the diff of a diagram (an added node, a changed connection, a new label) and act on it just like it would on code.
 
 ![](./docs/drawio-xml.gif)
+
+### The Draw.io XML View
+
+A text editor next to the diagram adds an entry to the navigation history each time you switch between the two, so _Go Back_ steps through them instead of returning to your code.
+The view _Draw.io XML_ avoids that, as it is a view in the panel and not an editor.
+Show it with the button in the title bar of a Draw.io editor, which hides it again, with _Show Diagram XML_ in the menu of the editor's tab or in the _Extras_ menu of Draw.io (not in the Draw.io Inline Editor), with `Draw.io: Show Diagram XML` or the setting `hediet.vscode-drawio.xmlView`, and drag it to a side bar if you like.
+
+-   It shows the XML of the active Draw.io editor, also of the _Draw.io Inline Editor_, follows you to other diagrams and updates as the diagram changes.
+-   The XML of `.drawio` files can be edited there. An edit is applied once you pause typing and the XML is well-formed. Changes of the diagram wait while you type, and are merged with your edit if they are in other parts of the XML.
+-   Compressed pages are shown decompressed and XML on one line is indented; an edit saves the XML as the view shows it.
+-   The XML of `.drawio.svg` and `.drawio.png` files is read-only there.
 
 ## Exporting Diagrams From Other Extensions
 

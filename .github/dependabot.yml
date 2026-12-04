@@ -1,0 +1,48 @@
+# Dependabot security updates only: no version-update PRs.
+#
+# Needs Dependabot alerts and Dependabot security updates switched on in the
+# repository settings (Settings > Advanced Security); without them this file
+# opens nothing.
+#
+# Whenever an advisory matches a dependency (a package in yarn.lock or an
+# action in .github/workflows), Dependabot raises an alert and fixes it in a
+# grouped pull request against main (the default branch): one per ecosystem,
+# holding every fix available at the time, rather than one per package.
+# Lint & Build runs on it like on any other pull request; its
+# `yarn install --frozen-lockfile` fails if yarn.lock no longer matches
+# package.json. Merging stays manual, as every push to main publishes a
+# pre-release through Deploy.
+#
+# Notes:
+# - open-pull-requests-limit: 0 switches version updates off; security
+#   updates have their own fixed limit of 10 open pull requests.
+# - schedule only paces version updates, so it does nothing here. Security
+#   updates start as soon as an alert is raised.
+# - Do not set target-branch: with it, none of these options apply to
+#   security updates any more.
+# - No labels key: Dependabot then adds the default labels (dependencies and
+#   the ecosystem's language) and creates them if they are missing. Custom
+#   labels that do not exist in the repository are dropped silently.
+version: 2
+updates:
+  - package-ecosystem: "npm" # also covers yarn v1 (yarn.lock)
+    directory: "/"
+    schedule:
+      interval: "daily"
+    open-pull-requests-limit: 0
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "daily"
+    open-pull-requests-limit: 0
+    groups:
+      actions-security:
+        applies-to: security-updates
+        patterns:
+          - "*"

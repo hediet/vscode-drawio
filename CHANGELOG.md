@@ -5,11 +5,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.19.0]
+## [1.21.0]
 
 ### Added
 
 - The theme `fusion` for `hediet.vscode-drawio.theme` and the `Draw.io: Change Theme` command opens Draw.io's new Fusion (Beta) look. It works only with the online version of Draw.io at embed.diagrams.net (`hediet.vscode-drawio.offline` off): the bundled Draw.io does not contain Fusion yet and opens `simple` instead. The settings label it _fusion (online version only)_, _Change Theme_ marks it with ⊘ as online only in offline mode and does not apply it there, and an editor that opens it in offline mode says once that it opens `simple`
+
+### Changed
+
+- Updated Draw.io to v32.8.0
+
+### Security
+
+- Updated the bundled libraries markdown-it to 14.3.3, linkify-it to 5.0.2 and zod to 4.6.7, which fix known security advisories
+
+## [1.20.0]
+
+### Added
+
+- The view _Draw.io XML_ in the panel shows the XML of the active diagram, also of one in the _Draw.io Inline Editor_, and updates as the diagram changes. The XML of `.drawio` files can be edited there, while that of `.drawio.svg` and `.drawio.png` files is read-only. Unlike a text editor of the file, focusing the view adds no entries to the navigation history (_Go Back_) [#564](https://github.com/hediet/vscode-drawio/issues/564). The button in the title bar of a Draw.io editor shows and hides it; _Show Diagram XML_ in the menu of the editor's tab, in the _Extras_ menu of Draw.io (not in the Draw.io Inline Editor), the command `Draw.io: Show Diagram XML` and the setting `hediet.vscode-drawio.xmlView` show it, too
+
+### Changed
+
+- Updated Draw.io to v32.7.10
+
+### Fixed
+
+- The _Draw.io Inline Editor_ of a `.drawio` file ignored changes of the file made elsewhere, for example in a text editor or by a revert, and its next autosave overwrote them. It now merges them into the diagram
+
+## [1.19.0]
+
+### Added
+
 - `hediet.vscode-drawio.config` holds options of the [Draw.io configuration](https://www.drawio.com/doc/faq/configure-diagram-editor), for example `{"zoomWheel": false}` to scroll with the mouse wheel instead of zooming [#552](https://github.com/hediet/vscode-drawio/issues/552). The Draw.io editor and the inline Markdown editors use it; a setting of the extension that is set wins over the same option there. In newer Draw.io versions, _Extras > Configuration_ in the editor changes it too and keeps API keys in VS Code's secret storage instead of the settings
 
 ### Changed
