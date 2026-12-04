@@ -5,11 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.21.0]
+## [1.22.0]
 
 ### Added
 
 - The theme `fusion` for `hediet.vscode-drawio.theme` and the `Draw.io: Change Theme` command opens Draw.io's new Fusion (Beta) look. It works only with the online version of Draw.io at embed.diagrams.net (`hediet.vscode-drawio.offline` off): the bundled Draw.io does not contain Fusion yet and opens `simple` instead. The settings label it _fusion (online version only)_, _Change Theme_ marks it with ⊘ as online only in offline mode and does not apply it there, and an editor that opens it in offline mode says once that it opens `simple`
+- The setting `hediet.vscode-drawio.ctrlTabCommands` sets the VS Code commands that `Ctrl+Tab` and `Ctrl+Shift+Tab` run in the online Draw.io editor and in the Draw.io editors in Markdown files, where VS Code does not see the keys and your keybindings do not apply. By default they run VS Code's own commands; an empty command leaves the key to Draw.io
+
+### Fixed
+
+- `Ctrl+Tab` in the offline Draw.io editor ignored your keybindings and always ran VS Code's default command. `Ctrl+Tab` and `Ctrl+Shift+Tab` now run your keybindings there, as in any other editor [#560](https://github.com/hediet/vscode-drawio/issues/560)
+
+## [1.21.0]
 
 ### Changed
 
