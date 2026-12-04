@@ -850,7 +850,10 @@ export class ResolvedDrawioTheme {
 			"min",
 			"kennedy",
 			"simple",
-			"sketch"
+			"sketch",
+			// Fusion opens only in the online Draw.io: the bundled public
+			// build has no Fusion and opens simple for ui=fusion instead.
+			"fusion"
 		];
 	}
 

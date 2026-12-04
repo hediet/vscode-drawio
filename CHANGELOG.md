@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.21.0]
 
+### Added
+
+- The theme `fusion` for `hediet.vscode-drawio.theme` and the `Draw.io: Change Theme` command opens Draw.io's new Fusion (Beta) look. It works only with the online version of Draw.io at embed.diagrams.net (`hediet.vscode-drawio.offline` off): the bundled Draw.io does not contain Fusion yet and opens `simple` instead. The settings label it _fusion (online version only)_, _Change Theme_ marks it with ⊘ as online only in offline mode and does not apply it there, and an editor that opens it in offline mode says once that it opens `simple`
+
 ### Changed
 
 - Updated Draw.io to v32.8.0

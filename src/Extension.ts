@@ -10,6 +10,7 @@ import { LiveshareFeature } from "./features/LiveshareFeature";
 import { DiagramXmlView } from "./features/xmlView/DiagramXmlView";
 import { inlineDrawioEditors } from "./inline-editor/inlineDrawioEditors";
 import { DrawioClientFactory } from "./DrawioClient";
+import { FusionThemeSupport } from "./fusionTheme";
 import { registerFailableCommand } from "./utils/registerFailableCommand";
 
 export class Extension {
@@ -27,7 +28,11 @@ export class Extension {
 	);
 	private readonly editorService = new DrawioEditorService(
 		this.config,
-		this.drawioClientFactory
+		this.drawioClientFactory,
+		new FusionThemeSupport(
+			this.context.globalState,
+			this.context.extensionPath
+		)
 	);
 	private readonly linkCodeWithSelectedNodeService = this.dispose.track(
 		new LinkCodeWithSelectedNodeService(this.editorService, this.config)
