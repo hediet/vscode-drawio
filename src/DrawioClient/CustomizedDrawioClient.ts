@@ -1,4 +1,5 @@
 import { EventEmitter } from "@hediet/std/events";
+import { BufferImpl } from "../utils/buffer";
 import { DrawioClient } from "./DrawioClient";
 
 /**
@@ -85,6 +86,33 @@ export class CustomizedDrawioClient extends DrawioClient<
 			action: "addVertices",
 			vertices,
 		});
+	}
+
+	/**
+	 * Also exports `.vsdx` (Visio), with all pages, through the custom plugin
+	 * vsdx-export: only the bundled Draw.io (offline mode) loads it.
+	 */
+	public async export(
+		extension: string,
+		currentPage: boolean = false
+	): Promise<BufferImpl> {
+		if (extension.toLowerCase().endsWith(".vsdx")) {
+			return await this.exportAsVsdx();
+		}
+		return await super.export(extension, currentPage);
+	}
+
+	public async exportAsVsdx(): Promise<BufferImpl> {
+		const response = await this.sendCustomActionExpectResponse({
+			action: "exportVsdx",
+		});
+		if (response.event !== "exportVsdx") {
+			throw new Error("Invalid Response");
+		}
+		if (response.error !== undefined || response.data === undefined) {
+			throw new Error(response.error ?? "The VSDX export failed.");
+		}
+		return BufferImpl.from(response.data, "base64");
 	}
 
 	public updateLiveshareViewState(update: {

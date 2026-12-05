@@ -179,20 +179,21 @@ Show it with the button in the title bar of a Draw.io editor, which hides it aga
 
 ## Exporting Diagrams From Other Extensions
 
-Other extensions, keybindings and automations can export a diagram file to SVG, PNG or `.drawio` without opening it and without prompts:
+Other extensions, keybindings and automations can export a diagram file to SVG, PNG, `.drawio` or Visio (`.vsdx`) without opening it and without prompts:
 
 ```ts
 const uri = await vscode.commands.executeCommand("hediet.vscode-drawio.export", {
 	source: "diagrams/architecture.drawio",
 	destination: "public/diagrams/architecture.svg", // optional
-	format: "svg", // optional: "svg", "png" or "drawio"
+	format: "svg", // optional: "svg", "png", "drawio" or "vsdx"
 	overwrite: true, // optional, defaults to false
 });
 ```
 
 -   `source` and `destination` are a `Uri`, a URI string, an absolute path or a path relative to the first workspace folder. Missing folders are created.
 -   Without `destination`, the export is written next to the source (`architecture.drawio` → `architecture.svg`). Without `format`, it is taken from the extension of `destination`, else SVG.
--   The saved file is exported, with the first page for multi-page diagrams. It is briefly rendered in a temporary editor tab that closes again.
+-   The saved file is exported, with the first page for multi-page diagrams (all pages for `vsdx`). It is briefly rendered in a temporary editor tab that closes again.
+-   `vsdx` needs the offline version of Draw.io (`hediet.vscode-drawio.offline`, the default).
 -   The command resolves to the `Uri` of the written file and rejects with the reason if the export fails, e.g. because the destination exists and `overwrite` is not set.
 
 Without arguments, the command is `Draw.io: Export To...`, which asks for the format and file of the diagram in the active editor.
