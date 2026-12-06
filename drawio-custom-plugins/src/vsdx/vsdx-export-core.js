@@ -5,23 +5,30 @@
  * Changed for vscode-drawio (December 2026): this file is no longer the
  * output of draw2visio's scripts/build-plugin.js. It is built the same way
  * (VsdxExport.js and mxVsdxCanvas2D.js in one closure) from a newer version
- * of the VSDX exporter of draw.io, with the additions of draw2visio ported
- * on top of it:
+ * of the VSDX exporter of draw.io, which has the fixes of draw2visio,
+ * written anew there:
  * - shapes are written in the order in which draw.io paints them (the
  *   layers and their children, also with numeric cell IDs), so that shapes
  *   sent to the back stay behind; hidden layers are left out without
  *   shifting the layer of the shapes after them, and every shape ID stays
  *   below 2^32
- * - from the newer exporter: labels and text of shapes (alignment, fonts,
- *   bold, paragraphs, text backgrounds, rotated and flipped shapes), font
- *   colors in dark mode, colors of the parts of shapes and stencils,
- *   rounding, opacity, more arrows and dashes, tables, images, unique page
- *   names, pages with negative coordinates, and glue only to exported shapes
- * - from draw2visio: connectors as 1-D shapes whose ends, bends and labels
- *   follow their shapes in Visio, connectors in groups, curved connectors,
- *   connection points with glue to the points that draw.io connects to,
- *   connectors glued to the group shape, and shapes with direction north or
- *   south in their own frame
+ * - labels and text of shapes (alignment, fonts, bold, paragraphs, text
+ *   backgrounds, rotated and flipped shapes), font colors in dark mode,
+ *   colors of the parts of shapes and stencils, rounding, opacity, more
+ *   arrows and dashes, tables, images, unique page names, pages with
+ *   negative coordinates, and glue only to exported shapes, at the shape
+ *   that draw.io paints (the group of a collapsed group)
+ * - connectors as 1-D shapes whose ends, bends and labels follow their
+ *   shapes in Visio (bends and labels far off a tiny span keep their
+ *   place), connectors in groups in the coordinates of the group, curved
+ *   (curved=1) and Bezier (bezier=1) connectors as draw.io paints them,
+ *   ends at fixed points glued to Connection rows of the points that edges
+ *   use (BeginX/EndX PAR(PNT(...)), ToPart 100+), the other ends dynamic
+ *   glue, connectors glued to the outer shape of a group, label text blocks
+ *   at the anchor of draw.io in the size of the text in Visio's fonts, and
+ *   shapes with direction north or south in their own frame
+ * - for vscode-drawio: editors without a spinner or a graph handler export
+ *   as well
  *
  * Based on the VSDX exporter of draw.io, Copyright (c) 2006-2017, JGraph Holdings Ltd,
  * licensed under the Apache License, Version 2.0.
@@ -50,8 +57,6 @@ function VsdxExport(editorUi)
 	
 	var idsMap = {};
 	var idsCounter = 1;
-	// Connection points of the page that is exported (see createConnections)
-	var pageConnections = null;
 	/**
 	 * Fill the required files in vsdx format which are constants in our exporter
 	 * @param zip JSZip of vsdx file
@@ -212,13 +217,13 @@ function VsdxExport(editorUi)
 		return cell;
 	};
 
-	function createRow(type, index, x, y, xmlDoc, xF, yF) 
+	function createRow(type, index, x, y, xmlDoc) 
 	{
 		var row = createElt(xmlDoc, that.XMLNS, "Row");
 		row.setAttribute("T", type);
 		row.setAttribute("IX", index);
-		row.appendChild(createCellElemScaled("X", x, xmlDoc, xF));
-		row.appendChild(createCellElemScaled("Y", y, xmlDoc, yF));
+		row.appendChild(createCellElemScaled("X", x, xmlDoc));
+		row.appendChild(createCellElemScaled("Y", y, xmlDoc));
 		return row;
 	};
 	
@@ -231,6 +236,91 @@ function VsdxExport(editorUi)
 
 		return mxUtils.rgba2hex(color);
 	}
+
+	/**
+	 * Returns the value of the given cell of the shape (inches for lengths,
+	 * radians for Angle), 0 if the shape does not have the cell.
+	 */
+	function getCellValue(shape, name)
+	{
+		for (var node = shape.firstChild; node != null; node = node.nextSibling)
+		{
+			if (node.nodeName == "Cell" && node.getAttribute("N") == name)
+			{
+				return parseFloat(node.getAttribute("V")) || 0;
+			}
+		}
+
+		return 0;
+	};
+
+	function setCellFormula(shape, name, formula)
+	{
+		for (var node = shape.firstChild; node != null; node = node.nextSibling)
+		{
+			if (node.nodeName == "Cell" && node.getAttribute("N") == name)
+			{
+				node.setAttribute("F", formula);
+			}
+		}
+	};
+
+	/**
+	 * Returns the parent shape of the given shape, null at the top of the page.
+	 */
+	function getParentShape(shape)
+	{
+		var parent = (shape.parentNode != null) ? shape.parentNode.parentNode : null;
+
+		return (parent != null && parent.nodeName == "Shape") ? parent : null;
+	};
+
+	/**
+	 * Returns the given point in the coordinates of the parent of the shape
+	 * (inches) in those of the page. Visio flips a shape about its pin in its
+	 * own coordinates, then turns it by Angle (counterclockwise) about PinX
+	 * and PinY.
+	 */
+	function getPagePoint(shape, x, y)
+	{
+		for (var parent = getParentShape(shape); parent != null; parent = getParentShape(parent))
+		{
+			var lx = (x - getCellValue(parent, "LocPinX")) * ((getCellValue(parent, "FlipX") == 1) ? -1 : 1);
+			var ly = (y - getCellValue(parent, "LocPinY")) * ((getCellValue(parent, "FlipY") == 1) ? -1 : 1);
+			var a = getCellValue(parent, "Angle");
+			x = getCellValue(parent, "PinX") + lx * Math.cos(a) - ly * Math.sin(a);
+			y = getCellValue(parent, "PinY") + lx * Math.sin(a) + ly * Math.cos(a);
+		}
+
+		return {x: x, y: y};
+	};
+
+	/**
+	 * Returns the given point of the page (inches) in the coordinates of the
+	 * given shape (see getPagePoint).
+	 */
+	function getLocalPoint(shape, x, y)
+	{
+		var chain = [];
+
+		for (var s = shape; s != null; s = getParentShape(s))
+		{
+			chain.unshift(s);
+		}
+
+		for (var i = 0; i < chain.length; i++)
+		{
+			var dx = x - getCellValue(chain[i], "PinX");
+			var dy = y - getCellValue(chain[i], "PinY");
+			var a = getCellValue(chain[i], "Angle");
+			x = (dx * Math.cos(a) + dy * Math.sin(a)) * ((getCellValue(chain[i], "FlipX") == 1) ? -1 : 1) +
+				getCellValue(chain[i], "LocPinX");
+			y = (dy * Math.cos(a) - dx * Math.sin(a)) * ((getCellValue(chain[i], "FlipY") == 1) ? -1 : 1) +
+				getCellValue(chain[i], "LocPinY");
+		}
+
+		return {x: x, y: y};
+	};
 
 	/**
 	 * Paints the label of the given state, which the canvas flips with the shape
@@ -397,15 +487,11 @@ function VsdxExport(editorUi)
 		}
 		*/
 
-		// Flips of the painted shape, which are swapped for the directions north
-		// and south as the shape is painted rotated by 90 degrees (see
-		// mxShape.apply), as Visio flips a shape before it rotates it
-		var painted = state.shape != null && state.shape.flipH != null;
-		var flibX = (painted) ? state.shape.flipH : state.style[mxConstants.STYLE_FLIPH] == 1;
-		if (flibX) shape.appendChild(createCellElem("FlipX", 1, xmlDoc));
+		var flibX = state.style[mxConstants.STYLE_FLIPH];
+		if (flibX == 1) shape.appendChild(createCellElem("FlipX", 1, xmlDoc));
 
-		var flibY = (painted) ? state.shape.flipV : state.style[mxConstants.STYLE_FLIPV] == 1;
-		if (flibY) shape.appendChild(createCellElem("FlipY", 1, xmlDoc));
+		var flibY = state.style[mxConstants.STYLE_FLIPV];
+		if (flibY == 1) shape.appendChild(createCellElem("FlipY", 1, xmlDoc));
 
 		// Rounded rectangles write Rounding when they are painted (see
 		// mxVsdxCanvas2D.roundrect), other rounded shapes paint their corners
@@ -511,73 +597,175 @@ function VsdxExport(editorUi)
 			return 6;
 	};
 
-	// A coordinate of a connector path is written as a factor of the Width or
-	// Height of the connector (Width*0.25) where the path stretches with the
-	// connector, so that the path follows its ends when a shape moves in Visio.
-	// An axis stretches where the span of the connector is not 0 and at least
-	// the extent of the path there divided by CONNECTOR_MAX_STRETCH: else a
-	// bend far off a tiny span would move many times as far as the end.
-	var CONNECTOR_MAX_STRETCH = 10;
-
-	function formatFactor(value)
+	/**
+	 * Adds the rows of the polyline of an edge, local to its begin point. The
+	 * rows are fractions of Width and Height (the first point is 0, the last
+	 * 1), so that the path stretches with the connector when Visio moves an
+	 * end. The points keep their values on an axis where the path does not
+	 * stretch (see isStretchable).
+	 */
+	function addLineRows(geoSec, points, xmlDoc)
 	{
-		return String(Math.round(value * 1e8) / 1e8);
-	};
+		var b = points[0], e = points[points.length - 1];
+		var w = e.x - b.x, h = e.y - b.y;
+		var sx = isStretchable(points, "x"), sy = isStretchable(points, "y");
 
-	function isStretchable(span, min, max)
-	{
-		return Math.abs(span) > 1e-6 && Math.abs(span) * CONNECTOR_MAX_STRETCH >=
-			Math.max(max, 0, span) - Math.min(min, 0, span);
-	};
-
-	// Points of a quadratic curve (p0, control c, p1) as lines, as Visio has
-	// no absolute quadratic curve rows and the relative ones need a connector
-	// that is neither level nor upright
-	function addCurvePoints(result, p0, c, p1)
-	{
-		var len = Math.sqrt((c.x - p0.x) * (c.x - p0.x) + (c.y - p0.y) * (c.y - p0.y)) +
-			Math.sqrt((p1.x - c.x) * (p1.x - c.x) + (p1.y - c.y) * (p1.y - c.y));
-		var steps = Math.max(4, Math.min(16, Math.ceil(len / 10)));
-
-		for (var i = 1; i <= steps; i++)
+		for (var i = 0; i < points.length; i++)
 		{
-			var t = i / steps, u = 1 - t;
-			result.push({x: u * u * p0.x + 2 * u * t * c.x + t * t * p1.x,
-				y: u * u * p0.y + 2 * u * t * c.y + t * t * p1.y});
+			var last = i == points.length - 1;
+			var x = points[i].x - b.x, y = points[i].y - b.y;
+			var row = createElt(xmlDoc, that.XMLNS, "Row");
+			row.setAttribute("T", (i == 0) ? "MoveTo" : "LineTo");
+			row.setAttribute("IX", i + 1);
+			row.appendChild(createCellElemScaled("X", x, xmlDoc, (i == 0) ? "Width*0" : ((last) ? "Width*1" :
+				((sx) ? "Width*" + that.formatFactor(x / w) : null))));
+			row.appendChild(createCellElemScaled("Y", y, xmlDoc, (i == 0) ? "Height*0" : ((last) ? "Height*1" :
+				((sy) ? "Height*" + that.formatFactor(y / h) : null))));
+			geoSec.appendChild(row);
 		}
 	};
 
-	function createEdge(cell, layerIndex, graph, xmlDoc, parentHeight, isChild, connections)
+	function isStretchable(points, axis)
 	{
-		var state = graph.view.getState(cell, true);
-		
-		if (state == null || state.absolutePoints == null || state.cellBounds == null)
-		{
-			return null;
-		}
-		
-		var s = vsdxCanvas.state;
-		var shiftX = (isChild) ? 0 : vsdxCanvas.shiftX;
-		var shiftY = (isChild) ? 0 : vsdxCanvas.shiftY;
-		var points = [];
+		return that.isStretchable(points, axis);
+	};
 
-		// Points in the coordinates of the parent (the page or the group), not
-		// in page coordinates for edges in groups, with y up as in Visio
-		for (var i = 0; i < state.absolutePoints.length; i++)
-		{
-			var pt = state.absolutePoints[i];
+	/**
+	 * Returns the points of a curved edge as mxPolyline.paintCurvedLine
+	 * paints it or, with cubic, of a bezier edge with 3n+1 points as
+	 * paintBezierLine paints it, as a polyline: the curves in steps that are
+	 * at most CURVE_TOLERANCE (in px) off the curve, at most 32 steps per
+	 * curve (so a quadratic curve with |p - 2c + q| above 2048 px, or a cubic
+	 * curve with one of |p - 2c1 + c2| and |c1 - 2c2 + q| above 683 px, is
+	 * more than that off).
+	 */
+	function getCurvePoints(points, cubic)
+	{
+		var result = [points[0]];
 
-			if (pt != null)
+		// Adds the steps of the curve from p over c1 (and c2 if cubic) to q.
+		// A chord of a step 1/n of a curve is at most M / (8 n^2) off the
+		// curve, where M bounds its second derivative: 2 |p - 2c1 + q| for a
+		// quadratic curve, 6 max(|p - 2c1 + c2|, |c1 - 2c2 + q|) for a cubic.
+		var length = function(x, y)
+		{
+			return Math.sqrt(x * x + y * y);
+		};
+
+		var addCurve = function(p, c1, c2, q)
+		{
+			var m = (c2 == null) ? 2 * length(p.x - 2 * c1.x + q.x, p.y - 2 * c1.y + q.y) :
+				6 * Math.max(length(p.x - 2 * c1.x + c2.x, p.y - 2 * c1.y + c2.y),
+					length(c1.x - 2 * c2.x + q.x, c1.y - 2 * c2.y + q.y));
+			var n = Math.min(32, Math.max(1, Math.ceil(Math.sqrt(m / (8 * VsdxExport.CURVE_TOLERANCE)))));
+
+			for (var j = 1; j <= n; j++)
 			{
-				points.push({x: pt.x * s.scale + s.dx, y: pt.y * s.scale + s.dy});
+				var t = j / n, u = 1 - t;
+				result.push((c2 == null) ? new mxPoint(u * u * p.x + 2 * t * u * c1.x + t * t * q.x,
+					u * u * p.y + 2 * t * u * c1.y + t * t * q.y) :
+					new mxPoint(u * u * u * p.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * q.x,
+					u * u * u * p.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * q.y));
+			}
+		};
+
+		if (cubic)
+		{
+			for (var i = 1; i + 2 < points.length; i += 3)
+			{
+				addCurve(points[i - 1], points[i], points[i + 1], points[i + 2]);
+			}
+		}
+		else
+		{
+			var p = points[0];
+
+			for (var i = 1; i < points.length - 1; i++)
+			{
+				var c = points[i];
+				var q = (i < points.length - 2) ? new mxPoint((c.x + points[i + 1].x) / 2,
+					(c.y + points[i + 1].y) / 2) : points[points.length - 1];
+				addCurve(p, c, null, q);
+				p = q;
 			}
 		}
 
-		if (points.length < 2)
+		return result;
+	};
+
+	/**
+	 * Adds the rows of a curved edge as mxPolyline.paintCurvedLine paints
+	 * it: the waypoints are the control points of quadratic curves that end
+	 * halfway to the next waypoint, the last at the end point. With cubic,
+	 * the rows of a bezier edge with 3n+1 points as paintBezierLine paints
+	 * it: n cubic curves, each with the next two points as its control
+	 * points. The rows are fractions of the width and the height, so the
+	 * path must stretch on both axes (see isStretchable).
+	 */
+	function addCurveRows(geoSec, points, xmlDoc, cubic)
+	{
+		var b = points[0], e = points[points.length - 1];
+		var w = e.x - b.x, h = e.y - b.y;
+		var index = 1;
+
+		// Adds a row that ends at (x, y), with the control points (a, bb) and
+		// (c, d) of a curve
+		var addRow = function(type, x, y, a, bb, c, d)
+		{
+			var row = createElt(xmlDoc, that.XMLNS, "Row");
+			row.setAttribute("T", type);
+			row.setAttribute("IX", index++);
+			row.appendChild(createCellElem("X", (x - b.x) / w, xmlDoc));
+			row.appendChild(createCellElem("Y", (y - b.y) / h, xmlDoc));
+
+			if (a != null)
+			{
+				row.appendChild(createCellElem("A", (a - b.x) / w, xmlDoc));
+				row.appendChild(createCellElem("B", (bb - b.y) / h, xmlDoc));
+			}
+
+			if (c != null)
+			{
+				row.appendChild(createCellElem("C", (c - b.x) / w, xmlDoc));
+				row.appendChild(createCellElem("D", (d - b.y) / h, xmlDoc));
+			}
+
+			geoSec.appendChild(row);
+		};
+
+		addRow("RelMoveTo", b.x, b.y);
+
+		if (cubic)
+		{
+			for (var i = 1; i + 2 < points.length; i += 3)
+			{
+				addRow("RelCubBezTo", points[i + 2].x, points[i + 2].y, points[i].x, points[i].y,
+					points[i + 1].x, points[i + 1].y);
+			}
+		}
+		else
+		{
+			for (var i = 1; i < points.length - 2; i++)
+			{
+				var p0 = points[i], p1 = points[i + 1];
+				addRow("RelQuadBezTo", (p0.x + p1.x) / 2, (p0.y + p1.y) / 2, p0.x, p0.y);
+			}
+
+			var c = points[points.length - 2];
+			addRow("RelQuadBezTo", e.x, e.y, c.x, c.y);
+		}
+	};
+
+	function createEdge(cell, layerIndex, graph, xmlDoc, parentHeight, isChild)
+	{
+		var state = graph.view.getState(cell, true);
+		
+		if (state == null || state.absolutePoints == null || state.absolutePoints.length < 2 ||
+			state.absolutePoints[0] == null || state.absolutePoints[state.absolutePoints.length - 1] == null)
 		{
 			return null;
 		}
-
+		
 		var shape = createElt(xmlDoc, that.XMLNS, "Shape");
 		var vsdxId = getCellVsdxId(cell.id);
 		shape.setAttribute("ID", vsdxId);
@@ -585,81 +773,90 @@ function VsdxExport(editorUi)
 		shape.setAttribute("Name", "Dynamic connector." + vsdxId);
 		shape.setAttribute("Type", "Shape");
 		shape.setAttribute("Master", "4"); //Dynamic Connector Master
+			
+		var s = vsdxCanvas.state;
+		var shiftX = (isChild) ? 0 : vsdxCanvas.shiftX;
+		var shiftY = (isChild) ? 0 : vsdxCanvas.shiftY;
 
-		var first = points[0], last = points[points.length - 1];
-		var beginX = first.x + shiftX, beginY = parentHeight - first.y - shiftY;
-		var width = last.x - first.x, height = first.y - last.y;
+		// Points of the edge in the coordinates of its parent (the canvas is
+		// translated by the groups, see convertMxCell2Shape) and in those of
+		// the parent in Visio (y up)
+		var local = [], points = [];
 
-		// The formulas of a 1-D shape, as in the Dynamic connector master: the
-		// frame of the connector starts at its begin and spans to its end, so
-		// it follows its ends when Visio moves them (values without formulas
-		// replace the formulas of the master and the connector stays in place)
-		shape.appendChild(createCellElemScaled("PinX", beginX + width / 2, xmlDoc, "GUARD((BeginX+EndX)/2)"));
-		shape.appendChild(createCellElemScaled("PinY", beginY + height / 2, xmlDoc, "GUARD((BeginY+EndY)/2)"));
-		shape.appendChild(createCellElemScaled("Width", width, xmlDoc, "GUARD(EndX-BeginX)"));
-		shape.appendChild(createCellElemScaled("Height", height, xmlDoc, "GUARD(EndY-BeginY)"));
-		shape.appendChild(createCellElemScaled("LocPinX", width / 2, xmlDoc, "GUARD(Width*0.5)"));
-		shape.appendChild(createCellElemScaled("LocPinY", height / 2, xmlDoc, "GUARD(Height*0.5)"));
+		for (var i = 0; i < state.absolutePoints.length; i++)
+		{
+			var p = state.absolutePoints[i];
+
+			if (p != null)
+			{
+				var lp = new mxPoint(p.x * s.scale + s.dx, p.y * s.scale + s.dy);
+				local.push(lp);
+				points.push(new mxPoint(lp.x + shiftX, parentHeight - lp.y - shiftY));
+			}
+		}
+
+		var b = points[0], e = points[points.length - 1];
+		var w = e.x - b.x, h = e.y - b.y;
+
+		// The connector spans from its begin point to its end point. Its own
+		// formulas (see the master) are written again as the cells of the
+		// shape replace them, so that the shape follows BeginX and EndX when
+		// Visio moves a terminal (as draw2visio does).
+		shape.appendChild(createCellElemScaled("PinX", (b.x + e.x) / 2, xmlDoc, "GUARD((BeginX+EndX)/2)"));
+		shape.appendChild(createCellElemScaled("PinY", (b.y + e.y) / 2, xmlDoc, "GUARD((BeginY+EndY)/2)"));
+		shape.appendChild(createCellElemScaled("Width", w, xmlDoc, "GUARD(EndX-BeginX)"));
+		shape.appendChild(createCellElemScaled("Height", h, xmlDoc, "GUARD(EndY-BeginY)"));
+		shape.appendChild(createCellElemScaled("LocPinX", w / 2, xmlDoc, "GUARD(Width*0.5)"));
+		shape.appendChild(createCellElemScaled("LocPinY", h / 2, xmlDoc, "GUARD(Height*0.5)"));
+
+		// Frame of the label in the coordinates of the parent in draw.io: its
+		// origin is the begin point, as in Visio (see mxVsdxCanvas2D.text)
+		var lb = local[0], le = local[local.length - 1];
+		vsdxCanvas.newEdge(shape, state, xmlDoc, new mxRectangle(lb.x, le.y, le.x - lb.x, lb.y - le.y), local);
+		
+		//Formula is used to make the edge dynamic (the glue to a connection
+		//point replaces it, see convertMxModel2Page)
+		shape.appendChild(createCellElemScaled("BeginX", b.x, xmlDoc, "_WALKGLUE(BegTrigger,EndTrigger,WalkPreference)"));
+		shape.appendChild(createCellElemScaled("BeginY", b.y, xmlDoc, "_WALKGLUE(BegTrigger,EndTrigger,WalkPreference)"));
+		shape.appendChild(createCellElemScaled("EndX", e.x, xmlDoc, "_WALKGLUE(EndTrigger,BegTrigger,WalkPreference)"));
+		shape.appendChild(createCellElemScaled("EndY", e.y, xmlDoc, "_WALKGLUE(EndTrigger,BegTrigger,WalkPreference)"));
 
 		//Formula is used to make the edge dynamic (specify source id and target id),
 		//glued to the terminals that are painted (a collapsed group for a cell
 		//inside it), as the Connects (see convertMxModel2Page)
 		var source = graph.view.getVisibleTerminal(cell, true);
 		var target = graph.view.getVisibleTerminal(cell, false);
-
-		// An end at a fixed point of its terminal (exitX, entryX) is glued to
-		// that point of the Connection section of the terminal, else to the
-		// shape (dynamic glue)
-		var beginPoint = (connections != null) ? connections.addEdgeEnd(cell, state, source, true) : null;
-		var endPoint = (connections != null) ? connections.addEdgeEnd(cell, state, target, false) : null;
-		var beginF = (beginPoint != null) ? connections.getFormula(source, beginPoint) :
-			"_WALKGLUE(BegTrigger,EndTrigger,WalkPreference)";
-		var endF = (endPoint != null) ? connections.getFormula(target, endPoint) :
-			"_WALKGLUE(EndTrigger,BegTrigger,WalkPreference)";
-
-		shape.appendChild(createCellElemScaled("BeginX", beginX, xmlDoc, beginF));
-		shape.appendChild(createCellElemScaled("BeginY", beginY, xmlDoc, beginF));
-		shape.appendChild(createCellElemScaled("EndX", beginX + width, xmlDoc, endF));
-		shape.appendChild(createCellElemScaled("EndY", beginY + height, xmlDoc, endF));
-
 		shape.appendChild(createCellElem("BegTrigger", "2", xmlDoc, source? "_XFTRIGGER(Sheet."+ getCellVsdxId(source.id) +"!EventXFMod)" : null));
 		shape.appendChild(createCellElem("EndTrigger", "2", xmlDoc, target? "_XFTRIGGER(Sheet."+ getCellVsdxId(target.id) +"!EventXFMod)" : null));
 		shape.appendChild(createCellElem("ConFixedCode", "6", xmlDoc));
 		shape.appendChild(createCellElem("LayerMember", layerIndex + "", xmlDoc));
 
-		applyMxCellStyle(state, shape, xmlDoc);
-
-		// Curves as draw.io paints them (mxPolyline.paintCurvedLine): a
-		// quadratic curve to the middle of each pair of waypoints, the last
-		// one to the end
-		var curved = mxUtils.getValue(state.style, mxConstants.STYLE_CURVED, 0) == 1 && points.length > 2;
-		var path = points;
+		// Curves are relative rows where the path stretches on both axes, else
+		// lines along the curve (a width or height of 0 has no relative rows).
+		// ConLineRouteExt of the connector (LineRouteExt is the cell of the
+		// page) keeps it a curve where Visio routes it again. A bezier edge is
+		// curved also without curved=1, with cubic curves for 3n+1 points
+		// (see mxPolyline.paintEdgeShape and paintBezierLine).
+		var bezier = mxUtils.getValue(state.style, mxConstants.STYLE_BEZIER, false) == 1;
+		var curved = (bezier || mxUtils.getValue(state.style, mxConstants.STYLE_CURVED, false) == 1) &&
+			points.length > 2;
+		var cubic = curved && bezier && (points.length - 1) % 3 == 0;
+		var relative = curved && isStretchable(points, "x") && isStretchable(points, "y");
 
 		if (curved)
 		{
-			path = [first];
-
-			for (var i = 1; i < points.length - 2; i++)
-			{
-				addCurvePoints(path, path[path.length - 1], points[i],
-					{x: (points[i].x + points[i + 1].x) / 2, y: (points[i].y + points[i + 1].y) / 2});
-			}
-
-			addCurvePoints(path, path[path.length - 1], points[points.length - 2], last);
+			shape.appendChild(createCellElem("ConLineRouteExt", "2", xmlDoc));
 		}
 
+		applyMxCellStyle(state, shape, xmlDoc);
+
 		// Corners of the waypoints rounded by half of arcSize, as in mxPolyline
-		if (!curved && state.style[mxConstants.STYLE_ROUNDED] == 1)
+		if (state.style[mxConstants.STYLE_ROUNDED] == 1)
 		{
 			var arcSize = parseFloat(mxUtils.getValue(state.style, mxConstants.STYLE_ARCSIZE,
 				mxConstants.LINE_ARCSIZE));
 			shape.appendChild(createCellElemScaled("Rounding", ((isNaN(arcSize)) ?
 				mxConstants.LINE_ARCSIZE : arcSize) / 2, xmlDoc));
-		}
-
-		if (curved)
-		{
-			shape.appendChild(createCellElem("ConLineRouteExt", "2", xmlDoc));
 		}
 		
 		//Edge special styles
@@ -678,31 +875,6 @@ function VsdxExport(editorUi)
 		var type = getArrowType(endArrow, endFill);
 		shape.appendChild(createCellElem("EndArrow", type, xmlDoc));
 		shape.appendChild(createCellElem("EndArrowSize", getArrowSize(endSize), xmlDoc));
-
-		// Path in the frame of the connector: from its begin, y up
-		var local = [], minX = 0, maxX = 0, minY = 0, maxY = 0;
-
-		for (var i = 0; i < path.length; i++)
-		{
-			var lx = path[i].x - first.x, ly = first.y - path[i].y;
-			local.push({x: lx, y: ly});
-			minX = Math.min(minX, lx);
-			maxX = Math.max(maxX, lx);
-			minY = Math.min(minY, ly);
-			maxY = Math.max(maxY, ly);
-		}
-
-		// The frame of the label (see mxVsdxCanvas2D.text): the label keeps its
-		// place relative to the path when Visio moves an end
-		vsdxCanvas.newEdge(shape, state, xmlDoc, {x: first.x, y: first.y, width: 0, height: 0,
-			isEdge: true, getFormula: function(value, horizontal)
-		{
-			var span = (horizontal) ? width : height;
-
-			return (isStretchable(span, Math.min(value, (horizontal) ? minX : minY),
-				Math.max(value, (horizontal) ? maxX : maxY))) ?
-				((horizontal) ? "Width*" : "Height*") + formatFactor(value / span) : null;
-		}});
 		
 		//Draw text first to have its shape cell elements before visio geo.
 		if (state.text != null && state.text.checkBounds())
@@ -715,26 +887,13 @@ function VsdxExport(editorUi)
 		geoSec.setAttribute("N", "Geometry");
 		geoSec.setAttribute("IX", "0");
 
-		var stretchX = isStretchable(width, minX, maxX);
-		var stretchY = isStretchable(height, minY, maxY);
-
-		for (var i = 0; i < local.length; i++)
+		if (relative)
 		{
-			var xF = null, yF = null;
-
-			// The ends are always at the ends of the frame
-			if (i == 0 || i == local.length - 1)
-			{
-				xF = (i == 0) ? "Width*0" : "Width*1";
-				yF = (i == 0) ? "Height*0" : "Height*1";
-			}
-			else
-			{
-				xF = (stretchX) ? "Width*" + formatFactor(local[i].x / width) : null;
-				yF = (stretchY) ? "Height*" + formatFactor(local[i].y / height) : null;
-			}
-
-			geoSec.appendChild(createRow(i==0 ? "MoveTo" : "LineTo", (i + 1), local[i].x, local[i].y, xmlDoc, xF, yF));
+			addCurveRows(geoSec, points, xmlDoc, cubic);
+		}
+		else
+		{
+			addLineRows(geoSec, (curved) ? getCurvePoints(points, cubic) : points, xmlDoc);
 		}
 		
 		geoSec.appendChild(createCellElem("NoFill", "1", xmlDoc));
@@ -744,246 +903,55 @@ function VsdxExport(editorUi)
 		return shape;
 	};
 	
-	// Fractions of the 16 connection points of draw.io rectangles, for shapes
-	// with fewer than 4 connection points
-	var DEFAULT_CONNECTION_POINTS = [[0, 0], [0.25, 0], [0.5, 0], [0.75, 0], [1, 0],
-		[0, 0.25], [0, 0.5], [0, 0.75], [1, 0.25], [1, 0.5], [1, 0.75],
-		[0, 1], [0.25, 1], [0.5, 1], [0.75, 1], [1, 1]];
-
-	// Connection points of the shapes of a page: the rows of the Connection
-	// sections, so that connectors are glued to the points where draw.io
-	// paints their ends (exitX, entryX), and Visio shows the connection points
-	// of draw.io. Points are kept in view coordinates until all shapes are
-	// written, then turned into Width and Height formulas of their frame.
-	function createConnections(graph)
+	/**
+	 * Returns the frame in which the shape of the given vertex paints: shapes
+	 * with the direction north or south paint in their bounds turned by 90
+	 * degrees (see mxShape.isPaintBoundsInverted and mxStencil.computeAspect)
+	 * and are then turned by their direction (written as the Angle of the
+	 * shape, see mxVsdxCanvas2D.rotate), so the Width and Height of the shape
+	 * are swapped about its center.
+	 */
+	function getPaintFrame(state, geo)
 	{
-		var points = {};
-		var ends = {};
-		var groupShapes = {};
+		var shape = (state != null) ? state.shape : null;
 
-		var getValue = function(node, name)
+		if (shape != null && (shape.isPaintBoundsInverted() || (shape.stencil != null &&
+			(shape.direction == mxConstants.DIRECTION_NORTH ||
+			shape.direction == mxConstants.DIRECTION_SOUTH))))
 		{
-			for (var child = node.firstChild; child != null; child = child.nextSibling)
-			{
-				if (child.nodeName == "Cell" && child.getAttribute("N") == name)
-				{
-					var value = parseFloat(child.getAttribute("V"));
+			var t = (geo.width - geo.height) / 2;
 
-					return (isNaN(value)) ? 0 : value;
-				}
-			}
+			return new mxRectangle(geo.x + t, geo.y - t, geo.height, geo.width);
+		}
 
-			return 0;
-		};
-
-		// Returns the 1-based index of the point in the Connection section
-		var addPoint = function(cell, pt)
-		{
-			var list = points[cell.id];
-
-			if (list == null)
-			{
-				list = [];
-				points[cell.id] = list;
-			}
-
-			for (var i = 0; i < list.length; i++)
-			{
-				if (Math.abs(list[i].x - pt.x) < 0.01 && Math.abs(list[i].y - pt.y) < 0.01)
-				{
-					return i + 1;
-				}
-			}
-
-			list.push({x: pt.x, y: pt.y});
-
-			return list.length;
-		};
-
-		// Row of a point in view coordinates in the frame of the shape node:
-		// as Visio places a shape by flipping it in its frame and rotating it
-		// by Angle around its center (Pin and LocPin are the center), the
-		// point is rotated back and flipped back
-		var createRow = function(node, state, pt, index, xmlDoc)
-		{
-			var s = graph.view.scale;
-			var w = getValue(node, "Width") * that.CONVERSION_FACTOR;
-			var h = getValue(node, "Height") * that.CONVERSION_FACTOR;
-			var a = getValue(node, "Angle");
-			var dx = (pt.x - state.getCenterX()) / s;
-			var dy = (pt.y - state.getCenterY()) / s;
-			var cos = Math.cos(a), sin = Math.sin(a);
-			var x = dx * cos - dy * sin;
-			var y = dx * sin + dy * cos;
-
-			if (getValue(node, "FlipX") == 1)
-			{
-				x = -x;
-			}
-
-			if (getValue(node, "FlipY") == 1)
-			{
-				y = -y;
-			}
-
-			// From the bottom left, y up
-			x += w / 2;
-			y = h / 2 - y;
-
-			var row = createElt(xmlDoc, that.XMLNS, "Row");
-			row.setAttribute("IX", index);
-			row.appendChild(createCellElemScaled("X", x, xmlDoc, (Math.abs(w) > 1e-6) ?
-				"Width*" + formatFactor(x / w) : null));
-			row.appendChild(createCellElemScaled("Y", y, xmlDoc, (Math.abs(h) > 1e-6) ?
-				"Height*" + formatFactor(y / h) : null));
-			row.appendChild(createCellElem("DirX", "0", xmlDoc));
-			row.appendChild(createCellElem("DirY", "0", xmlDoc));
-			row.appendChild(createCellElem("Type", "0", xmlDoc));
-			row.appendChild(createCellElem("AutoGen", "0", xmlDoc));
-
-			return row;
-		};
-
-		var addSection = function(node, state, list, xmlDoc)
-		{
-			var section = createElt(xmlDoc, that.XMLNS, "Section");
-			section.setAttribute("N", "Connection");
-
-			for (var i = 0; i < list.length; i++)
-			{
-				section.appendChild(createRow(node, state, list[i], i, xmlDoc));
-			}
-
-			// Sections come before the text, the data and the shapes of a group
-			var next = node.firstChild;
-
-			while (next != null && next.nodeName != "Text" && next.nodeName != "Data1" &&
-				next.nodeName != "Data2" && next.nodeName != "Data3" &&
-				next.nodeName != "ForeignData" && next.nodeName != "Shapes")
-			{
-				next = next.nextSibling;
-			}
-
-			node.insertBefore(section, next);
-		};
-
-		return {
-			// Returns the 1-based index of the connection point of the terminal
-			// that the end of the edge is glued to, or null for dynamic glue
-			addEdgeEnd: function(cell, state, terminal, source)
-			{
-				var pts = state.absolutePoints;
-				var pt = (pts != null && pts.length > 1) ? pts[(source) ? 0 : pts.length - 1] : null;
-				var index = null;
-
-				// Edges to a cell inside a collapsed group are glued to the group
-				if (pt != null && terminal != null && terminal.vertex &&
-					terminal == cell.getTerminal(source))
-				{
-					var terminalState = graph.view.getState(terminal);
-					var constraint = (terminalState != null) ?
-						graph.getConnectionConstraint(state, terminalState, source) : null;
-
-					if (constraint != null && constraint.point != null)
-					{
-						index = addPoint(terminal, pt);
-					}
-				}
-
-				if (ends[cell.id] == null)
-				{
-					ends[cell.id] = {};
-				}
-
-				ends[cell.id][(source) ? "begin" : "end"] = index;
-
-				return index;
-			},
-			getEdgeEnd: function(cell, source)
-			{
-				var end = ends[cell.id];
-
-				return (end != null) ? end[(source) ? "begin" : "end"] : null;
-			},
-			getFormula: function(terminal, index)
-			{
-				var sheet = "Sheet." + getCellVsdxId(terminal.id) + "!Connections.";
-
-				return "PAR(PNT(" + sheet + "X" + index + "," + sheet + "Y" + index + "))";
-			},
-			// The shape of a group that paints the group cell (see convertMxCell2Shape)
-			setGroupShape: function(cell, node)
-			{
-				groupShapes[cell.id] = node;
-			},
-			// Adds the Connection sections to the exported shapes
-			addSections: function(exported, xmlDoc)
-			{
-				var model = graph.model;
-
-				for (var id in model.cells)
-				{
-					var cell = model.cells[id];
-					var node = (cell != null && cell.vertex && idsMap[cell.id] != null) ?
-						exported[idsMap[cell.id]] : null;
-					var state = (node != null) ? graph.view.getState(cell) : null;
-
-					if (state == null)
-					{
-						continue;
-					}
-
-					var list = points[cell.id] || [];
-
-					if (graph.isCellConnectable(cell))
-					{
-						var constraints = graph.getAllConnectionConstraints(state, true) || [];
-						var count = 0;
-
-						for (var i = 0; i < constraints.length; i++)
-						{
-							if (constraints[i] != null && constraints[i].point != null)
-							{
-								var pt = graph.getConnectionPoint(state, constraints[i], false);
-
-								if (pt != null && isFinite(pt.x) && isFinite(pt.y))
-								{
-									addPoint(cell, pt);
-									count++;
-								}
-							}
-						}
-
-						for (var i = 0; count < 4 && i < DEFAULT_CONNECTION_POINTS.length; i++)
-						{
-							var pt = graph.getConnectionPoint(state, new mxConnectionConstraint(
-								new mxPoint(DEFAULT_CONNECTION_POINTS[i][0],
-								DEFAULT_CONNECTION_POINTS[i][1]), true), false);
-
-							if (pt != null && isFinite(pt.x) && isFinite(pt.y))
-							{
-								addPoint(cell, pt);
-							}
-						}
-
-						list = points[cell.id] || [];
-					}
-
-					if (list.length > 0)
-					{
-						addSection(node, state, list, xmlDoc);
-
-						// Visio shows the points over the shape that paints the group
-						if (groupShapes[cell.id] != null)
-						{
-							addSection(groupShapes[cell.id], state, list, xmlDoc);
-						}
-					}
-				}
-			}
-		};
+		return geo;
 	};
 
+	/**
+	 * Swaps FlipX and FlipY of a shape with the direction north or south, as
+	 * mxShape.apply swaps flipH and flipV of such shapes, which then paint
+	 * flipped in their turned frame (see getPaintFrame).
+	 */
+	function swapDirectionFlips(state, shape)
+	{
+		if (state.shape != null && (state.shape.direction == mxConstants.DIRECTION_NORTH ||
+			state.shape.direction == mxConstants.DIRECTION_SOUTH))
+		{
+			for (var node = shape.firstChild; node != null; node = node.nextSibling)
+			{
+				if (node.nodeName == "Cell" && (node.getAttribute("N") == "FlipX" ||
+					node.getAttribute("N") == "FlipY"))
+				{
+					node.setAttribute("N", (node.getAttribute("N") == "FlipX") ? "FlipY" : "FlipX");
+				}
+			}
+		}
+	};
+
+	/**
+	 * Converts the given cell. shapeId is the ID of the shape (the ID of the
+	 * cell if it is null), used for the shape that a group paints itself.
+	 */
 	function convertMxCell2Shape(cell, layerIndex, graph, xmlDoc, parentHeight, parentGeo, isChild, shapeId)
 	{
 		var geo = cell.geometry, origGeo = geo;
@@ -1012,9 +980,15 @@ function VsdxExport(editorUi)
 			
 			if (!cell.treatAsSingle && cell.getChildCount() > 0) //Group 
 			{
-				//Create group shape as an empty shape with no geo. The group
-				//shape has the ID of the cell, as connectors are glued to it.
-				var shape = createShape(vsdxId, geo, layerIndex, xmlDoc, parentHeight, isChild);
+				// The group of a vertex has the ID of the cell, so that edges
+				// glue to the group and its connection points (as draw2visio
+				// does). The group of an edge (with labels as children) keeps
+				// it for the connector.
+				var groupId = (cell.vertex) ? vsdxId : createVsdxId();
+				var innerId = (cell.vertex) ? createVsdxId() : null;
+
+				//Create group shape as an empty shape with no geo
+				var shape = createShape(groupId, geo, layerIndex, xmlDoc, parentHeight, isChild);
 				shape.setAttribute("Type", "Group");
 				
 				//Create group shape
@@ -1031,19 +1005,13 @@ function VsdxExport(editorUi)
 				newGeo.y = 0;
 				cell.setGeometry(newGeo);
 				cell.treatAsSingle = true;
-				var subShape = convertMxCell2Shape(cell, layerIndex, graph, xmlDoc, geo.height, geo, true,
-					createVsdxId());
+				var subShape = convertMxCell2Shape(cell, layerIndex, graph, xmlDoc, geo.height, geo, true, innerId);
 				delete cell.treatAsSingle;
 				cell.setGeometry(geo);
 				
 				if (subShape != null)
 				{
 					gShapes.appendChild(subShape);
-
-					if (pageConnections != null)
-					{
-						pageConnections.setGroupShape(cell, subShape);
-					}
 				}
 				
 				//add group children
@@ -1069,28 +1037,14 @@ function VsdxExport(editorUi)
 			else if (cell.vertex)
 			{
 				var state = graph.view.getState(cell, true);
-				var shapeGeo = geo;
-
-				// Shapes with direction north or south are painted in their
-				// bounds with width and height swapped, rotated by 90 degrees
-				// (see mxShape.paint), and so is the frame of the Visio shape,
-				// as its Angle includes the direction (see mxVsdxCanvas2D.rotate)
-				if (state != null && state.shape != null && state.shape.isPaintBoundsInverted())
-				{
-					var t = (geo.width - geo.height) / 2;
-					shapeGeo = geo.clone();
-					shapeGeo.x += t;
-					shapeGeo.y -= t;
-					shapeGeo.width = geo.height;
-					shapeGeo.height = geo.width;
-				}
-
-				var shape = createShape(vsdxId, shapeGeo, layerIndex, xmlDoc, parentHeight, isChild);
+				var frame = getPaintFrame(state, geo);
+				var shape = createShape(vsdxId, frame, layerIndex, xmlDoc, parentHeight, isChild);
 
 				if (state != null)
 				{
 					applyMxCellStyle(state, shape, xmlDoc);
-					vsdxCanvas.newShape(shape, state, xmlDoc, shapeGeo);
+					swapDirectionFlips(state, shape);
+					vsdxCanvas.newShape(shape, state, xmlDoc, frame);
 
 					//Draw text first to have its shape cell elements before visio geo.
 					if (state.text != null && state.text.checkBounds())
@@ -1113,7 +1067,7 @@ function VsdxExport(editorUi)
 			}
 			else
 			{
-				return createEdge(cell, layerIndex, graph, xmlDoc, parentHeight, isChild, pageConnections);
+				return createEdge(cell, layerIndex, graph, xmlDoc, parentHeight, isChild);
 			}
 		  }
 		  finally
@@ -1158,7 +1112,6 @@ function VsdxExport(editorUi)
 		vsdxCanvas.translate(-t.x, -t.y);
 		vsdxCanvas.scale(1 / s);
 		vsdxCanvas.newPage();
-		pageConnections = createConnections(graph);
 		
 		var layers = graph.model.getChildCells(graph.model.root);
 
@@ -1211,51 +1164,112 @@ function VsdxExport(editorUi)
 			return idsMap[cell.id] != null && exported[idsMap[cell.id]] != null;
 		};
 
-		pageConnections.addSections(exported, xmlDoc);
-
 		// Removes the formula of BegTrigger or EndTrigger (see createEdge) of an
-		// edge whose terminal is not a shape of the page, and the glue to a
-		// connection point of the terminal from its end
-		var unglue = function(cell, source)
+		// edge whose terminal is not a shape of the page
+		var unglue = function(cell, name)
 		{
-			var name = (source) ? "BegTrigger" : "EndTrigger";
-			var x = (source) ? "BeginX" : "EndX";
-			var y = (source) ? "BeginY" : "EndY";
-
 			for (var node = exported[idsMap[cell.id]].firstChild; node != null; node = node.nextSibling)
 			{
-				if (node.nodeName == "Cell")
+				if (node.nodeName == "Cell" && node.getAttribute("N") == name)
 				{
-					var n = node.getAttribute("N");
-
-					if (n == name)
-					{
-						node.removeAttribute("F");
-					}
-					else if ((n == x || n == y) && node.getAttribute("F") != null &&
-						node.getAttribute("F").indexOf("PAR(PNT(") == 0)
-					{
-						node.setAttribute("F", (source) ? "_WALKGLUE(BegTrigger,EndTrigger,WalkPreference)" :
-							"_WALKGLUE(EndTrigger,BegTrigger,WalkPreference)");
-					}
+					node.removeAttribute("F");
 				}
 			}
 		};
 
-		// Glue of the begin (FromPart 9) or the end (FromPart 12) to a
-		// connection point of the terminal (ToPart 100 for its first row) or
-		// to the terminal (ToPart 3, dynamic glue), as Visio writes it
-		var addConnect = function(cell, terminal, source)
+		// Connection points of the shapes (see addConnectionPoint)
+		var connections = {};
+
+		// Glues the end of an exported edge to the given terminal (the one that
+		// is painted): to a connection point of the terminal where the edge has
+		// a constraint with a point (exitX/exitY, entryX/entryY), anywhere on
+		// the terminal otherwise
+		var glue = function(cell, state, source, terminal)
 		{
-			var index = pageConnections.getEdgeEnd(cell, source);
+			var name = (source) ? "Begin" : "End";
+			var edge = exported[idsMap[cell.id]];
+			var termId = getCellVsdxId(terminal.id);
+			var termShape = exported[termId];
 			var connect = createElt(xmlDoc, that.XMLNS, "Connect");
-			connect.setAttribute("FromSheet", getCellVsdxId(cell.id));
-			connect.setAttribute("FromCell", (source) ? "BeginX" : "EndX");
+			connect.setAttribute("FromSheet", idsMap[cell.id]);
+			connect.setAttribute("FromCell", name + "X");
+			// visBegin or visEnd
 			connect.setAttribute("FromPart", (source) ? "9" : "12");
-			connect.setAttribute("ToSheet", getCellVsdxId(terminal.id));
-			connect.setAttribute("ToCell", (index != null) ? "Connections.X" + index : "PinX");
-			connect.setAttribute("ToPart", (index != null) ? String(100 + index - 1) : "3");
+			connect.setAttribute("ToSheet", termId);
+
+			var termState = graph.view.getState(terminal);
+			var constraint = (state != null && termState != null && model.isVertex(terminal)) ?
+				graph.getConnectionConstraint(state, termState, source) : null;
+			var index = (constraint != null && constraint.point != null) ?
+				addConnectionPoint(termShape, getPagePoint(edge, getCellValue(edge, name + "X"),
+					getCellValue(edge, name + "Y"))) : null;
+
+			if (index != null)
+			{
+				var f = "PAR(PNT(Sheet." + termId + "!Connections.X" + index +
+					",Sheet." + termId + "!Connections.Y" + index + "))";
+				setCellFormula(edge, name + "X", f);
+				setCellFormula(edge, name + "Y", f);
+				connect.setAttribute("ToCell", "Connections.X" + index);
+				// visConnectionPoint + the row of the point
+				connect.setAttribute("ToPart", 100 + index - 1);
+			}
+			else
+			{
+				connect.setAttribute("ToCell", "PinX");
+				// visWholeShape (dynamic glue)
+				connect.setAttribute("ToPart", "3");
+			}
+
 			connects.appendChild(connect);
+		};
+
+		// Adds a connection point at the given point of the page to the given
+		// shape, once for the points of all edges that end there, and returns
+		// its row (from 1, Connections.X1 is the first row). The point is a
+		// fraction of the width and the height of the shape, so that it moves
+		// with the shape when Visio resizes it.
+		var addConnectionPoint = function(shape, pt)
+		{
+			var lp = getLocalPoint(shape, pt.x, pt.y);
+			var w = getCellValue(shape, "Width"), h = getCellValue(shape, "Height");
+			var fx = (Math.abs(w) > 1e-9) ? that.formatFactor(lp.x / w) : null;
+			var fy = (Math.abs(h) > 1e-9) ? that.formatFactor(lp.y / h) : null;
+			var id = shape.getAttribute("ID");
+			var key = ((fx != null) ? fx : lp.x.toFixed(6)) + "," + ((fy != null) ? fy : lp.y.toFixed(6));
+			var entry = connections[id];
+
+			if (entry == null)
+			{
+				entry = {keys: {}, count: 0, section: createElt(xmlDoc, that.XMLNS, "Section")};
+				entry.section.setAttribute("N", "Connection");
+				connections[id] = entry;
+
+				// Before the text, the data and the children of the shape
+				var before = null;
+
+				for (var node = shape.firstChild; node != null && before == null; node = node.nextSibling)
+				{
+					if (/^(Text|Data[123]|ForeignData|Shapes)$/.test(node.nodeName))
+					{
+						before = node;
+					}
+				}
+
+				shape.insertBefore(entry.section, before);
+			}
+
+			if (entry.keys[key] == null)
+			{
+				var row = createElt(xmlDoc, that.XMLNS, "Row");
+				row.setAttribute("IX", entry.count);
+				row.appendChild(createCellElem("X", lp.x, xmlDoc, (fx != null) ? "Width*" + fx : null));
+				row.appendChild(createCellElem("Y", lp.y, xmlDoc, (fy != null) ? "Height*" + fy : null));
+				entry.section.appendChild(row);
+				entry.keys[key] = ++entry.count;
+			}
+
+			return entry.keys[key];
 		};
 
         //Second pass to add edges (connections)
@@ -1265,25 +1279,26 @@ function VsdxExport(editorUi)
 
 			if (cell.edge && isExported(cell))
 			{
+				var state = graph.view.getState(cell);
 				var source = graph.view.getVisibleTerminal(cell, true);
 				var target = graph.view.getVisibleTerminal(cell, false);
 
 				if (source && isExported(source))
 				{
-					addConnect(cell, source, true);
+					glue(cell, state, true, source);
 				}
 				else if (source)
 				{
-					unglue(cell, true);
+					unglue(cell, "BegTrigger");
 				}
 				
 				if (target && isExported(target))
 				{
-					addConnect(cell, target, false);
+					glue(cell, state, false, target);
 				}
 				else if (target)
 				{
-					unglue(cell, false);
+					unglue(cell, "EndTrigger");
 				}
 			}
 		}
@@ -1291,7 +1306,6 @@ function VsdxExport(editorUi)
 		xmlDoc.appendChild(root);
 
 		vsdxCanvas.restore();
-		pageConnections = null;
 
 		return xmlDoc;
 	};
@@ -1592,6 +1606,53 @@ function VsdxExport(editorUi)
 }
 
 VsdxExport.prototype.CONVERSION_FACTOR = 40 * 2.54; //screenCoordinatesPerCm (40) x CENTIMETERS_PER_INCHES (2.54)
+
+/**
+ * A connector's path stretches on an axis only where its span there is at
+ * least 1 / MAX_STRETCH of the extent of the path (see isStretchable).
+ */
+VsdxExport.MAX_STRETCH = 10;
+
+/**
+ * A path stretches with its connector on the given axis ("x" or "y") only
+ * where the span of the connector (Width or Height, from the first to the
+ * last of the points) is not 0 and is at least 1 / MAX_STRETCH of the
+ * extent of the path on that axis, with the given extra point (the anchor of
+ * the label of the edge) if there is one: as factors of a tiny span, the
+ * points of a path that goes far off it would move many times as far as an
+ * end that Visio moves (a bend 100 px off a span of 1 px moves 100 inches
+ * for each inch). Tolerances: 1e-6 px for a span of 0, 1e-6 px at the limit.
+ */
+VsdxExport.prototype.isStretchable = function(points, axis, extra)
+{
+	var span = Math.abs(points[points.length - 1][axis] - points[0][axis]);
+	var min = (extra != null) ? extra[axis] : points[0][axis], max = min;
+
+	for (var i = 0; i < points.length; i++)
+	{
+		min = Math.min(min, points[i][axis]);
+		max = Math.max(max, points[i][axis]);
+	}
+
+	return span > 1e-6 && span * VsdxExport.MAX_STRETCH >= max - min - 1e-6;
+};
+
+/**
+ * At most this many px between the lines of a curve that is written as lines
+ * and the curve (see getCurvePoints).
+ */
+VsdxExport.CURVE_TOLERANCE = 0.5;
+
+/**
+ * Returns the given factor for a formula such as Width*0.25, with at most ten
+ * decimals and without an exponent, which formulas do not take.
+ */
+VsdxExport.prototype.formatFactor = function(value)
+{
+	var result = (Math.round(value * 1e10) / 1e10).toFixed(10).replace(/\.?0+$/, '');
+
+	return (result == '-0') ? '0' : result;
+};
 VsdxExport.prototype.PAGES_TYPE = "http://schemas.microsoft.com/visio/2010/relationships/page";
 VsdxExport.prototype.RELS_XMLNS = "http://schemas.openxmlformats.org/package/2006/relationships";
 VsdxExport.prototype.XML_SPACE = "preserve";
@@ -1764,15 +1825,21 @@ mxVsdxCanvas2D.prototype.hideUnpaintedGeoSecs = function ()
 /**
  * Function: newShape
  *  
- * Create a new shape. shapeGeo is the frame of the shape where it is not the
- * geometry of the cell (see VsdxExport.convertMxCell2Shape).
+ * Create a new shape. frame is the box in which the shape paints, the
+ * geometry of the cell if it is null (see getPaintFrame in VsdxExport).
  */
-mxVsdxCanvas2D.prototype.newShape = function (shape, cellState, xmlDoc, shapeGeo)
+mxVsdxCanvas2D.prototype.newShape = function (shape, cellState, xmlDoc, frame)
 {
 	this.geoIndex = 0;
 	this.shape = shape;
 	this.cellState = cellState;
-	this.xmGeo = (shapeGeo != null) ? shapeGeo : cellState.cell.geometry;
+	this.xmGeo = (frame != null) ? frame : cellState.cell.geometry;
+	this.edgeFrame = false;
+	this.edgePoints = null;
+
+	// The rotation that the shape writes as its Angle (see rotate)
+	this.shapeRotation = (cellState.shape != null && cellState.shape.checkBounds()) ?
+		cellState.shape.getShapeRotation() : 0;
 	this.xmlDoc = xmlDoc;
 	this.geoSec = null;
 	this.shapeImg = null;
@@ -1790,18 +1857,22 @@ mxVsdxCanvas2D.prototype.newShape = function (shape, cellState, xmlDoc, shapeGeo
 /**
  * Function: newEdge
  *  
- * Create a new edge. edgeGeo is the frame of the label: its x and y are the
- * begin of the connector in the coordinates of its parent, so that the label
- * is placed from the begin (y up), and getFormula(value, horizontal) returns
- * the formula of TxtPinX or TxtPinY that keeps the label at its place on the
- * connector, or null (see VsdxExport.createEdge).
+ * Create a new edge. frame is the box from the begin point (x, y + height)
+ * to the end point (x + width, y) of the edge in the coordinates of its
+ * parent, where the width and the height may be negative or zero (see
+ * createEdge in VsdxExport). points are the points of the path in the same
+ * coordinates, from the begin to the end point (the ends of the frame if
+ * they are null).
  */
-mxVsdxCanvas2D.prototype.newEdge = function (shape, cellState, xmlDoc, edgeGeo)
+mxVsdxCanvas2D.prototype.newEdge = function (shape, cellState, xmlDoc, frame, points)
 {
 	this.shape = shape;
 	this.cellState = cellState;
-	this.xmGeo = (edgeGeo != null) ? edgeGeo : cellState.cellBounds;
-	var s = this.state;
+	this.xmGeo = frame;
+	this.edgeFrame = true;
+	this.edgePoints = (points != null) ? points : [new mxPoint(frame.x, frame.y + frame.height),
+		new mxPoint(frame.x + frame.width, frame.y)];
+	this.shapeRotation = 0;
 	this.xmlDoc = xmlDoc;
 	this.unpaintedGeoSecs = null;
 	this.pathGeoSecs = null;
@@ -2976,141 +3047,121 @@ mxVsdxCanvas2D.prototype.text = function(x, y, w, h, str, align, valign, wrap, f
 			createTextRow(styleMap, charSect, pSect, text, str);
 		}
 
-		var wShift = 0, hShift = 0;
-
-		h = Math.max(h, calcH); 
-		w = Math.max(w, calcW);
-		var hw = w/2, hh = h/2;
-		var pRotDegrees = parseInt(mxUtils.getValue(this.cellState.style, 'rotation', '0'));
-		var pRot = pRotDegrees * Math.PI / 180;
-
-		// The text block ends (right) or starts (left) at x and the paragraphs
-		// are aligned with align (see createTextRow) as in mxSvgCanvas2D
-		switch(align) 
-		{
-			case "right": 
-				if (pRotDegrees != 0) 
-				{
-					x -= hw * Math.cos(pRot);
-					y -= hw * Math.sin(pRot);
-				}
-				else 
-				{
-					wShift = hw;
-				}
-			break;
-			case "center":
-				//nothing
-			break;
-			case "left":
-				if (pRotDegrees != 0) 
-				{
-					x += hw * Math.cos(pRot);
-					y += hw * Math.sin(pRot);
-				}
-				else
-				{
-					wShift = -hw;
-				}
-			break;
-		}
-
-		switch(valign) 
-		{
-			case "top": 
-				if (pRotDegrees != 0) 
-				{
-					x += hh * Math.sin(pRot);
-					y += hh * Math.cos(pRot);
-				}
-				else
-				{
-					hShift = calcH/2;
-				}
-			break;
-			case "middle":
-				//nothing
-			break;
-			case "bottom": 
-				if (pRotDegrees != 0) 
-				{
-					x -= hh * Math.sin(pRot);
-					y -= hh * Math.cos(pRot);
-				}
-				else
-				{
-					hShift = -calcH/2;
-				}
-			break;
-		}
-
-		x = (x - geo.x + s.dx) * s.scale;
-		y = (geo.height - y + geo.y - s.dy) * s.scale;
-		var locPinX = hw + wShift;
-		var locPinY = hh + hShift;
-		rotation -= pRotDegrees;
-
-		// Visio flips the text block with the shape (FlipX and FlipY of
-		// VsdxExport) without mirroring the text, so the label is flipped
-		// here to end up where draw.io paints it: one flip mirrors the
-		// angle, two flips cancel out (see createLabelSubShape in importer)
-		var flipX = this.paintingLabel && this.isShapeFlipped("FlipX");
-		var flipY = this.paintingLabel && this.isShapeFlipped("FlipY");
-
-		if (flipX)
-		{
-			x = geo.width * s.scale - x;
-			locPinX = w - locPinX;
-		}
-
-		if (flipY)
-		{
-			y = geo.height * s.scale - y;
-			locPinY = h - locPinY;
-		}
-
-		if (flipX != flipY)
-		{
-			rotation = -rotation;
-		}
-
 		// A Visio shape has one text block. The label is painted first (see
 		// VsdxExport.paintLabel), so more text that the shape paints itself
 		// goes into a shape whose box is the text block (see addTextSubShapes)
 		var target = this.shape;
 
-		if (this.textSubShapes != null && this.shapeText && !this.paintingLabel)
+		if (this.paintingLabel)
 		{
-			target = this.createElt("Shape");
-			this.textSubShapes.push(target);
-			target.appendChild(this.createCellElemScaled("PinX", x));
-			target.appendChild(this.createCellElemScaled("PinY", y));
-			target.appendChild(this.createCellElemScaled("Width", w));
-			target.appendChild(this.createCellElemScaled("Height", h));
-			target.appendChild(this.createCellElemScaled("LocPinX", locPinX));
-			target.appendChild(this.createCellElemScaled("LocPinY", locPinY));
-
-			if (rotation != 0)
-				target.appendChild(this.createCellElem("Angle", (360 - rotation) * Math.PI / 180));
+			this.shapeText = true;
+			this.addLabelCells(target, x, y, (wrap) ? Math.max(w, calcW) : ((calcW > 0) ? calcW : w),
+				(calcH > 0) ? calcH : h, align, valign, wrap, rotation);
 		}
 		else
 		{
-			this.shapeText = true;
-			var getFormula = (geo.isEdge && geo.getFormula != null) ? geo.getFormula : null;
-			target.appendChild(this.createCellElemScaled("TxtPinX", x,
-				(getFormula != null) ? getFormula(x, true) : null));
-			target.appendChild(this.createCellElemScaled("TxtPinY", y,
-				(getFormula != null) ? getFormula(y, false) : null));
-			target.appendChild(this.createCellElemScaled("TxtWidth", w));
-			target.appendChild(this.createCellElemScaled("TxtHeight", h));
-			target.appendChild(this.createCellElemScaled("TxtLocPinX", locPinX));
-			target.appendChild(this.createCellElemScaled("TxtLocPinY", locPinY));
+			var wShift = 0, hShift = 0;
 
-			if (rotation != 0)
-				target.appendChild(this.createCellElem("TxtAngle", (360 - rotation) * Math.PI / 180));
+			h = Math.max(h, calcH); 
+			w = Math.max(w, calcW);
+			var hw = w/2, hh = h/2;
+			var pRotDegrees = parseInt(mxUtils.getValue(this.cellState.style, 'rotation', '0'));
+			var pRot = pRotDegrees * Math.PI / 180;
+
+			// The text block ends (right) or starts (left) at x and the paragraphs
+			// are aligned with align (see createTextRow) as in mxSvgCanvas2D
+			switch(align) 
+			{
+				case "right": 
+					if (pRotDegrees != 0) 
+					{
+						x -= hw * Math.cos(pRot);
+						y -= hw * Math.sin(pRot);
+					}
+					else 
+					{
+						wShift = hw;
+					}
+				break;
+				case "center":
+					//nothing
+				break;
+				case "left":
+					if (pRotDegrees != 0) 
+					{
+						x += hw * Math.cos(pRot);
+						y += hw * Math.sin(pRot);
+					}
+					else
+					{
+						wShift = -hw;
+					}
+				break;
+			}
+
+			switch(valign) 
+			{
+				case "top": 
+					if (pRotDegrees != 0) 
+					{
+						x += hh * Math.sin(pRot);
+						y += hh * Math.cos(pRot);
+					}
+					else
+					{
+						hShift = calcH/2;
+					}
+				break;
+				case "middle":
+					//nothing
+				break;
+				case "bottom": 
+					if (pRotDegrees != 0) 
+					{
+						x -= hh * Math.sin(pRot);
+						y -= hh * Math.cos(pRot);
+					}
+					else
+					{
+						hShift = -calcH/2;
+					}
+				break;
+			}
+
+			x = (x - geo.x + s.dx) * s.scale;
+			y = (geo.height - y + geo.y - s.dy) * s.scale;
+			var locPinX = hw + wShift;
+			var locPinY = hh + hShift;
+			rotation -= pRotDegrees;
+
+			if (this.textSubShapes != null && this.shapeText)
+			{
+				target = this.createElt("Shape");
+				this.textSubShapes.push(target);
+				target.appendChild(this.createCellElemScaled("PinX", x));
+				target.appendChild(this.createCellElemScaled("PinY", y));
+				target.appendChild(this.createCellElemScaled("Width", w));
+				target.appendChild(this.createCellElemScaled("Height", h));
+				target.appendChild(this.createCellElemScaled("LocPinX", locPinX));
+				target.appendChild(this.createCellElemScaled("LocPinY", locPinY));
+
+				if (rotation != 0)
+					target.appendChild(this.createCellElem("Angle", (360 - rotation) * Math.PI / 180));
+			}
+			else
+			{
+				this.shapeText = true;
+				target.appendChild(this.createCellElemScaled("TxtPinX", x));
+				target.appendChild(this.createCellElemScaled("TxtPinY", y));
+				target.appendChild(this.createCellElemScaled("TxtWidth", w));
+				target.appendChild(this.createCellElemScaled("TxtHeight", h));
+				target.appendChild(this.createCellElemScaled("TxtLocPinX", locPinX));
+				target.appendChild(this.createCellElemScaled("TxtLocPinY", locPinY));
+
+				if (rotation != 0)
+					target.appendChild(this.createCellElem("TxtAngle", (360 - rotation) * Math.PI / 180));
+			}
 		}
-
-		
 		
 		target.appendChild(charSect);
 		target.appendChild(pSect);
@@ -3129,6 +3180,100 @@ mxVsdxCanvas2D.prototype.text = function(x, y, w, h, str, align, valign, wrap, f
 //		{
 //			elem.setAttribute('dir', dir);
 //		}
+	}
+};
+
+/**
+ * Function: addLabelCells
+ *
+ * Adds the text block of the label to the given shape. (x, y) is the anchor
+ * of the label in the coordinates of the canvas (see mxText.paint and
+ * mxCellRenderer.getLabelBounds), where mxSvgCanvas2D.text starts (left,
+ * top), centers (center, middle) or ends (right, bottom) the text, which it
+ * turns by rotation about the anchor. Visio sizes the block to its text with
+ * TEXTWIDTH (unless the label wraps) and TEXTHEIGHT (as draw2visio does):
+ * TxtLocPin keeps the side of the block that draw.io aligns with the anchor
+ * at TxtPin and VerticalAlign the text at that side of the block, so the
+ * label stays where draw.io paints it if Visio measures the text otherwise.
+ * tw and th are the width and the height of the text as the browser
+ * measures it (tw is the width of the block of a wrapped label).
+ */
+mxVsdxCanvas2D.prototype.addLabelCells = function(target, x, y, tw, th, align, valign, wrap, rotation)
+{
+	var s = this.state;
+	var geo = this.xmGeo;
+	var px = x + s.dx;
+	var py = y + s.dy;
+
+	// The shape turns about its center by its Angle, so the anchor is turned
+	// back into the frame of the shape and the text by the rest
+	if (this.shapeRotation != 0)
+	{
+		var rad = -this.shapeRotation * Math.PI / 180;
+		var pt = mxUtils.getRotatedPoint(new mxPoint(px, py), Math.cos(rad), Math.sin(rad),
+			new mxPoint(geo.x + geo.width / 2, geo.y + geo.height / 2));
+		px = pt.x;
+		py = pt.y;
+	}
+
+	var lx = (px - geo.x) * s.scale;
+	var ly = (geo.height - py + geo.y) * s.scale;
+	var angle = rotation - this.shapeRotation;
+	var fx = (align == mxConstants.ALIGN_LEFT) ? 0 : ((align == mxConstants.ALIGN_RIGHT) ? 1 : 0.5);
+	var fy = (valign == mxConstants.ALIGN_TOP) ? 1 : ((valign == mxConstants.ALIGN_BOTTOM) ? 0 : 0.5);
+
+	// Visio flips the text block with the shape (FlipX and FlipY of
+	// VsdxExport) without mirroring the text, so the label is flipped
+	// here to end up where draw.io paints it: one flip mirrors the
+	// angle, two flips cancel out (see createLabelSubShape in importer)
+	var flipX = this.isShapeFlipped("FlipX");
+	var flipY = this.isShapeFlipped("FlipY");
+
+	if (flipX)
+	{
+		lx = geo.width * s.scale - lx;
+		fx = 1 - fx;
+	}
+
+	if (flipY)
+	{
+		ly = geo.height * s.scale - ly;
+		fy = 1 - fy;
+	}
+
+	if (flipX != flipY)
+	{
+		angle = -angle;
+	}
+
+	// The label of an edge stays at the same place between its ends when
+	// Visio moves an end (the frame of an edge starts at its begin point), on
+	// an axis where its path stretches with the label in it (see
+	// VsdxExport.isStretchable): as a factor of a tiny span, a label far off
+	// it would move many times as far as the end, away from the bends it is
+	// on, which keep their values
+	var width = geo.width * s.scale, height = geo.height * s.scale;
+	var factor = VsdxExport.prototype.formatFactor;
+	var anchor = new mxPoint(px, py);
+	var stretchX = this.edgeFrame && VsdxExport.prototype.isStretchable(this.edgePoints, "x", anchor);
+	var stretchY = this.edgeFrame && VsdxExport.prototype.isStretchable(this.edgePoints, "y", anchor);
+
+	target.appendChild(this.createCellElemScaled("TxtPinX", lx,
+		(stretchX) ? "Width*" + factor(lx / width) : null));
+	target.appendChild(this.createCellElemScaled("TxtPinY", ly,
+		(stretchY) ? "Height*" + factor(ly / height) : null));
+	target.appendChild(this.createCellElemScaled("TxtWidth", tw, (wrap) ? null : "TEXTWIDTH(TheText)"));
+	target.appendChild(this.createCellElemScaled("TxtHeight", th, "TEXTHEIGHT(TheText,TxtWidth)"));
+	target.appendChild(this.createCellElemScaled("TxtLocPinX", tw * fx, "TxtWidth*" + fx));
+	target.appendChild(this.createCellElemScaled("TxtLocPinY", th * fy, "TxtHeight*" + fy));
+	target.appendChild(this.createCellElem("VerticalAlign", (valign == mxConstants.ALIGN_TOP) ? 0 :
+		((valign == mxConstants.ALIGN_BOTTOM) ? 2 : 1)));
+
+	angle = ((360 - angle) % 360 + 360) % 360;
+
+	if (Math.abs(angle) > 1e-9 && Math.abs(angle - 360) > 1e-9)
+	{
+		target.appendChild(this.createCellElem("TxtAngle", angle * Math.PI / 180));
 	}
 };
 
