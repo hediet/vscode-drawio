@@ -27,6 +27,13 @@
  *   glue, connectors glued to the outer shape of a group, label text blocks
  *   at the anchor of draw.io in the size of the text in Visio's fonts, and
  *   shapes with direction north or south in their own frame
+ * - connectors glued to shapes in groups and to groups follow them in
+ *   Visio: a glued member of a group and a glued group are placeable
+ *   (ObjType 1), every group above a glued member or a glued connector
+ *   has ObjType 8 (9 for both), and connectors in groups keep ObjType 2
+ *   (routable) of their master
+ * - texts end without an empty run (a cp marker and a Character row
+ *   without text), which Visio warned about on open
  * - for vscode-drawio: editors without a spinner or a graph handler export
  *   as well
  *
@@ -263,6 +270,32 @@ function VsdxExport(editorUi)
 				node.setAttribute("F", formula);
 			}
 		}
+	};
+
+	/**
+	 * Sets the value of the cell of the given name of the shape, a new cell
+	 * after its other cells (cells come before the sections, the text and the
+	 * members of a shape in the VSDX schema).
+	 */
+	function setCell(shape, name, val, xmlDoc)
+	{
+		var before = null;
+
+		for (var node = shape.firstChild; node != null; node = node.nextSibling)
+		{
+			if (node.nodeName == "Cell" && node.getAttribute("N") == name)
+			{
+				node.setAttribute("V", val);
+
+				return;
+			}
+			else if (before == null && node.nodeType == 1 && node.nodeName != "Cell")
+			{
+				before = node;
+			}
+		}
+
+		shape.insertBefore(createCellElem(name, val, xmlDoc), before);
 	};
 
 	/**
@@ -1222,6 +1255,55 @@ function VsdxExport(editorUi)
 			}
 
 			connects.appendChild(connect);
+			addObjTypes(edge, termShape, model.isVertex(terminal));
+		};
+
+		// Flags of the ObjType cell (Miscellaneous section) by shape ID: Visio
+		// moves a glued end only with a shape that it counts as placeable.
+		// With ObjType 0 (Visio decides) a shape at the top of the page is
+		// placeable, but in Visio (6 December 2026) connectors glued to members
+		// of a group or to a group did not follow them. As in Visio's own
+		// files, a glued member and a glued group are placeable (1,
+		// visLOFlagsPlacable), and every group above a glued member or a glued
+		// connector contains placeable or routable shapes (8,
+		// visLOFlagsPNRGroup), 9 for both. This includes the groups that the
+		// canvas makes of one vertex (parts in other colors) and the group
+		// around an edge with labels. Shapes at the top of the page that are
+		// not groups keep 0, as before, and so do connectors that an edge is
+		// glued to: they keep 2 (visLOFlagsRoutable) of their master, Dynamic
+		// connector.
+		var objTypes = {};
+
+		var addObjType = function(shape, flag)
+		{
+			var id = shape.getAttribute("ID");
+			var entry = objTypes[id];
+
+			if (entry == null)
+			{
+				entry = {shape: shape, flags: 0};
+				objTypes[id] = entry;
+			}
+
+			entry.flags |= flag;
+		};
+
+		var addObjTypes = function(edge, termShape, vertex)
+		{
+			if (vertex && (getParentShape(termShape) != null || termShape.getAttribute("Type") == "Group"))
+			{
+				addObjType(termShape, 1);
+			}
+
+			var shapes = [edge, termShape];
+
+			for (var i = 0; i < shapes.length; i++)
+			{
+				for (var p = getParentShape(shapes[i]); p != null; p = getParentShape(p))
+				{
+					addObjType(p, 8);
+				}
+			}
 		};
 
 		// Adds a connection point at the given point of the page to the given
@@ -1301,6 +1383,11 @@ function VsdxExport(editorUi)
 					unglue(cell, "EndTrigger");
 				}
 			}
+		}
+
+		for (var id in objTypes)
+		{
+			setCell(objTypes[id].shape, "ObjType", objTypes[id].flags, xmlDoc);
 		}
 
 		xmlDoc.appendChild(root);
@@ -2816,7 +2903,18 @@ mxVsdxCanvas2D.prototype.text = function(x, y, w, h, str, align, valign, wrap, f
 				lastH = Math.max(lastH, strRect.height);
 				calcH = Math.max(calcH, lastH);
 			}
-			
+
+			var content = txt + (styleMap['blockElem']? "\n" : "");
+
+			// A run without text writes no cp marker and no Character row: an
+			// empty cp at the end of the text and the row it named were two
+			// warnings of Visio per text on open (6 December 2026). The run
+			// still counts in the size of the text above, as it did before.
+			if (content.length == 0)
+			{
+				return;
+			}
+
 			var charRow = that.createElt("Row");
 			charRow.setAttribute('IX', rowIndex);
 			
@@ -2849,9 +2947,7 @@ mxVsdxCanvas2D.prototype.text = function(x, y, w, h, str, align, valign, wrap, f
 			cp.setAttribute('IX', rowIndex++);
 			textEl.appendChild(cp);
 
-			var content = txt + (styleMap['blockElem']? "\n" : "");
-
-			if (paraStart && content.length > 0)
+			if (paraStart)
 			{
 				var pRow = that.createElt("Row");
 				pRow.setAttribute('IX', pIndex);
@@ -2892,11 +2988,8 @@ mxVsdxCanvas2D.prototype.text = function(x, y, w, h, str, align, valign, wrap, f
 				paraStart = false;
 			}
 
-			if (content.length > 0)
-			{
-				textEl.appendChild(that.xmlDoc.createTextNode(content));
-				paraStart = content.charAt(content.length - 1) == "\n";
-			}
+			textEl.appendChild(that.xmlDoc.createTextNode(content));
+			paraStart = content.charAt(content.length - 1) == "\n";
 		};
 
 		var processNodeChildren = function(ch, pStyle) 
