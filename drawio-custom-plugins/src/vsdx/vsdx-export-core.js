@@ -3147,6 +3147,44 @@ mxVsdxCanvas2D.prototype.text = function(x, y, w, h, str, align, valign, wrap, f
 			}
 		}
 
+		// The runs that are left without text by this (a block at the end of
+		// the label) write no cp or pp marker and no row either, as runs
+		// without text in createTextRow: an empty run at the end of the text
+		// was a warning of Visio on open (vscode-drawio #575). The first run
+		// stays, so that a text without characters keeps its rows
+		var removeRow = function(sect, ix)
+		{
+			for (var row = sect.lastChild; row != null; row = row.previousSibling)
+			{
+				if (row.getAttribute('IX') == ix)
+				{
+					sect.removeChild(row);
+
+					break;
+				}
+			}
+		};
+
+		while (text.lastChild != null)
+		{
+			var last = text.lastChild;
+
+			if (last.nodeType == 3 && last.nodeValue.length == 0)
+			{
+				text.removeChild(last);
+			}
+			else if ((last.nodeName == 'cp' || last.nodeName == 'pp') &&
+				last.getAttribute('IX') != '0')
+			{
+				removeRow((last.nodeName == 'cp') ? charSect : pSect, last.getAttribute('IX'));
+				text.removeChild(last);
+			}
+			else
+			{
+				break;
+			}
+		}
+
 		// A Visio shape has one text block. The label is painted first (see
 		// VsdxExport.paintLabel), so more text that the shape paints itself
 		// goes into a shape whose box is the text block (see addTextSubShapes)
