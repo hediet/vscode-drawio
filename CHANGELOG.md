@@ -5,16 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.23.0] - 2026-12-06
+## [1.23.0] - 2026-12-09
 
 ### Added
 
 - _Export To..._ exports to Visio (`.vsdx`), with all pages, and so does the command `hediet.vscode-drawio.export` with the format `vsdx` [#126](https://github.com/hediet/vscode-drawio/issues/126), [#572](https://github.com/hediet/vscode-drawio/pull/572). It uses the VSDX exporter that Draw.io removed after v26.0.16, restored and fixed by [draw2visio](https://github.com/KYBT-Consulting/draw2visio), and works only with the offline version of Draw.io (`hediet.vscode-drawio.offline` on, the default)
 - Connectors in the Visio export stay glued to their shapes: when you move the shapes in Visio, the ends, bends and labels of the connectors follow them, also at fixed connection points, inside and to groups and containers, and with waypoints. Curved connectors are exported as curves, connector labels follow Draw.io's alignment, shapes facing north or south keep their direction, and the files are smaller [#573](https://github.com/hediet/vscode-drawio/pull/573)
+- Text in the Visio export keeps strikethrough, superscript and subscript and ends without an empty line, the lines of shapes such as _Process_ are not filled, and labels that do not wrap, such as those below icons, are as wide as their text [#576](https://github.com/hediet/vscode-drawio/pull/576)
 
-### Known Issues
+### Changed
 
-- The bundled Draw.io 32.8.0 does not expand short hex colors in `mxUtils.parseColor`, so the Visio export writes a color like `#0f0` as `#0f000a`. Draw.io's VSDX export tests still report 7 failing checks (text background and colors). Draw.io 32.8.1 fixes this; it goes away once the bundled Draw.io is updated to 32.8.1 or later [#573](https://github.com/hediet/vscode-drawio/pull/573)
+- Updated Draw.io to v32.8.2
 
 ## [1.22.0]
 
