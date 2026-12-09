@@ -299,8 +299,12 @@
 				padding-top: 0px;
 			}
 
-			.geEditor * {
+			/* Diagram labels and the label editor inherit Draw.io's font colors. */
+			.geEditor *:not(:where(.geDiagramContainer svg *, .mxCellEditor, .mxCellEditor *)) {
 				color: light-dark(var(--text-color), var(--dark-text-color));
+			}
+
+			.geEditor * {
 				scrollbar-color: light-dark(#e2e2e2, #4b4b4b)
 					light-dark(#fbfbfb, var(--dark-panel-color));
 			}
