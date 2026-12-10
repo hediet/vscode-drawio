@@ -255,10 +255,32 @@
 				"sandbox": {
 					"clipboardWrite": true
 				},
-				"insertAction": {
-					"label": "Draw.io",
-					"content": "<mxfile>\n  <diagram id=\"default\" name=\"Page-1\">\n    <mxGraphModel dx=\"600\" dy=\"360\" grid=\"1\" gridSize=\"10\" guides=\"1\" tooltips=\"1\" connect=\"1\" arrows=\"1\" fold=\"1\" page=\"0\" pageScale=\"1\" pageWidth=\"827\" pageHeight=\"1169\">\n      <root>\n        <mxCell id=\"0\"/>\n        <mxCell id=\"1\" parent=\"0\"/>\n        <mxCell id=\"2\" value=\"Idea\" style=\"rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;\" vertex=\"1\" parent=\"1\">\n          <mxGeometry x=\"40\" y=\"60\" width=\"120\" height=\"50\" as=\"geometry\"/>\n        </mxCell>\n        <mxCell id=\"3\" value=\"Diagram\" style=\"rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;\" vertex=\"1\" parent=\"1\">\n          <mxGeometry x=\"240\" y=\"60\" width=\"120\" height=\"50\" as=\"geometry\"/>\n        </mxCell>\n        <mxCell id=\"4\" style=\"edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;\" edge=\"1\" parent=\"1\" source=\"2\" target=\"3\">\n          <mxGeometry relative=\"1\" as=\"geometry\"/>\n        </mxCell>\n      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>"
-				}
+				"insertActions": [
+					{
+						"label": "Draw.io",
+						"content": [
+							"<mxfile>",
+							"  <diagram id=\"default\" name=\"Page-1\">",
+							"    <mxGraphModel dx=\"600\" dy=\"360\" grid=\"1\" gridSize=\"10\" guides=\"1\" tooltips=\"1\" connect=\"1\" arrows=\"1\" fold=\"1\" page=\"0\" pageScale=\"1\" pageWidth=\"827\" pageHeight=\"1169\">",
+							"      <root>",
+							"        <mxCell id=\"0\"/>",
+							"        <mxCell id=\"1\" parent=\"0\"/>",
+							"        <mxCell id=\"2\" value=\"Idea\" style=\"rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;\" vertex=\"1\" parent=\"1\">",
+							"          <mxGeometry x=\"40\" y=\"60\" width=\"120\" height=\"50\" as=\"geometry\"/>",
+							"        </mxCell>",
+							"        <mxCell id=\"3\" value=\"Diagram\" style=\"rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;\" vertex=\"1\" parent=\"1\">",
+							"          <mxGeometry x=\"240\" y=\"60\" width=\"120\" height=\"50\" as=\"geometry\"/>",
+							"        </mxCell>",
+							"        <mxCell id=\"4\" style=\"edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;\" edge=\"1\" parent=\"1\" source=\"2\" target=\"3\">",
+							"          <mxGeometry relative=\"1\" as=\"geometry\"/>",
+							"        </mxCell>",
+							"      </root>",
+							"    </mxGraphModel>",
+							"  </diagram>",
+							"</mxfile>"
+						]
+					}
+				]
 			}
 		],
 		"keybindings": [
