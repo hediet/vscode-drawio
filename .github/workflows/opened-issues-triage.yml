@@ -4,12 +4,19 @@ on:
   issues:
     types: [opened]
 
+permissions: {}
+
 jobs:
   automate-project-columns:
     runs-on: ubuntu-latest
+    # The run's own GITHUB_TOKEN, limited to this repository and these
+    # permissions: read the new issue, add it to the repository's project.
+    permissions:
+      issues: read
+      repository-projects: write
     steps:
-      - uses: alex-page/github-project-automation-plus@v0.2.3
+      - uses: alex-page/github-project-automation-plus@0a4f775fa2e62ac007a561cd051628689dbce33d # v0.2.3
         with:
           project: Backlog
           column: Triage
-          repo-token: ${{ secrets.GH_TOKEN }}
+          repo-token: ${{ github.token }}
