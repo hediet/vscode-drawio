@@ -9,46 +9,55 @@ on:
         required: false
         type: string
 
-permissions:
-  contents: write
-  pull-requests: write
+# Each job gets only the permissions it needs: build runs yarn install, lint
+# and build with a read-only token; open-pr can write, but runs none of the
+# code it updates. It takes only the tag and its commit SHA from build and
+# checks both again.
+permissions: {}
 
 jobs:
-  update:
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+      tag: ${{ steps.check.outputs.tag }}
+      sha: ${{ steps.check.outputs.sha }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           submodules: true
+          persist-credentials: false
 
+      # See .github/scripts/check-drawio-update.sh for the checks: published
+      # release, on jgraph/drawio's dev branch, newer than the submodule on
+      # main and descending from it.
       - name: Check for a new release
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           INPUT_TAG: ${{ inputs.tag }}
+        run: .github/scripts/check-drawio-update.sh "$INPUT_TAG"
+
+      - name: Check out the release in the submodule
+        if: steps.check.outputs.changed == 'true'
+        env:
+          SHA: ${{ steps.check.outputs.sha }}
+          VERSION: ${{ steps.check.outputs.version }}
         run: |
-          TAG="${INPUT_TAG:-$(gh api repos/jgraph/drawio/releases/latest --jq .tag_name)}"
-          BRANCH="update-drawio-$TAG"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
-          if [ "$(gh pr list --head "$BRANCH" --state all --json number --jq length)" != "0" ]; then
-            echo "A PR for $BRANCH already exists, nothing to do."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git -C drawio fetch --tags origin
-          git -C drawio checkout "refs/tags/$TAG"
-          if git diff --quiet -- drawio; then
-            echo "Submodule already at $TAG, nothing to do."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
+          git -C drawio fetch --depth=1 origin "$SHA"
+          git -C drawio checkout --detach "$SHA"
+          test "$(git -C drawio rev-parse HEAD)" = "$SHA"
+          test "$(tr -d '[:space:]' < drawio/VERSION)" = "$VERSION"
 
       - name: Install Node.js
         if: steps.check.outputs.changed == 'true'
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
@@ -61,19 +70,53 @@ jobs:
           yarn lint
           yarn build
 
+  open-pr:
+    needs: build
+    if: needs.build.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Check the release again
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+          SHA: ${{ needs.build.outputs.sha }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          .github/scripts/check-drawio-update.sh "$TAG" "$SHA"
+
+      # Only the submodule pointer changes; the submodule itself is not
+      # checked out in this job.
       - name: Open PR
         if: steps.check.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.check.outputs.tag }}
-          BRANCH: ${{ steps.check.outputs.branch }}
+          SHA: ${{ steps.check.outputs.sha }}
+          OLD_SHA: ${{ steps.check.outputs.old_sha }}
+          OLD_VERSION: ${{ steps.check.outputs.old_version }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          BRANCH="update-drawio-$TAG"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$BRANCH"
-          git add drawio
+          git update-index --cacheinfo "160000,$SHA,drawio"
+          test "$(git diff --cached --name-only)" = "drawio"
           git commit -m "Update Draw.io to $TAG"
           git push -f -u origin "$BRANCH"
           gh pr create --base main --head "$BRANCH" \
             --title "Update Draw.io to $TAG" \
-            --body "Automated update of the drawio submodule to [jgraph/drawio $TAG](https://github.com/jgraph/drawio/releases/tag/$TAG). The extension was linted and built successfully with the updated submodule in the workflow run that opened this PR. Lint & Build does not run on PRs opened with the default GITHUB_TOKEN; it runs on main after merging."
+            --body "Automated update of the drawio submodule from v$OLD_VERSION (\`$OLD_SHA\`) to [jgraph/drawio $TAG](https://github.com/jgraph/drawio/releases/tag/$TAG) (\`$SHA\`), [changes](https://github.com/jgraph/drawio/compare/$OLD_SHA...$SHA).
+
+          Checked by the [workflow run]($RUN_URL) that opened this PR: $TAG is a published release of jgraph/drawio, its commit is on jgraph/drawio's dev branch and descends from the previous submodule commit, and its VERSION file says ${TAG#v}, newer than v$OLD_VERSION. The extension was linted and built successfully with the updated submodule in a job with read-only permissions; this PR was opened by a separate job that only commits the submodule pointer. Lint & Build does not run on PRs opened with the default GITHUB_TOKEN; it runs on main after merging."
