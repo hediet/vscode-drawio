@@ -20,8 +20,3 @@ editors without a spinner or a graph handler (in `getGraphAttributes` and
 `exportCurrentDiagrams`). Do not edit it here: change draw2visio's `src/`, run
 `node scripts/build-plugin.js` there and copy its `dist/vsdx-export-core.js`
 over this file.
-
-The changes of [#575](https://github.com/hediet/vscode-drawio/pull/575), which
-its header lists (connectors glued to groups and to shapes in groups, texts
-without an empty run at the end), are not in draw2visio yet: until they are,
-keep them when you copy a newer build over this file.
