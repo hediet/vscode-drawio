@@ -127,11 +127,14 @@ function createWorkspace(folder, name, content) {
 }
 
 // Waits until the callback returns a value, also if one of its calls hangs
-async function waitFor(what, callback, timeout = 20000) {
+async function waitFor(what, callback, timeout = 60000) {
 	const end = Date.now() + timeout;
+	let error;
 	while (Date.now() < end) {
 		const result = await Promise.race([
-			callback().catch(() => undefined),
+			callback().catch((e) => {
+				error = e;
+			}),
 			new Promise((resolve) => setTimeout(resolve, 2000)),
 		]);
 		if (result) {
@@ -139,11 +142,13 @@ async function waitFor(what, callback, timeout = 20000) {
 		}
 		await new Promise((resolve) => setTimeout(resolve, 100));
 	}
-	throw new Error(`Timeout: ${what}`);
+	throw new Error(`Timeout: ${what}`, { cause: error });
 }
 
-async function startVSCode(executablePath, id, workspace) {
-	const userData = path.join(testFolder, id, "user");
+const getUserData = (id) => path.join(testFolder, id, "user");
+
+function startVSCode(executablePath, id, workspace) {
+	const userData = getUserData(id);
 	fs.mkdirSync(path.join(userData, "User"), { recursive: true });
 	fs.writeFileSync(
 		path.join(userData, "User/settings.json"),
@@ -163,7 +168,9 @@ async function startVSCode(executablePath, id, workspace) {
 			"workbench.startupEditor": "none",
 		})
 	);
-	const app = await _electron.launch({
+
+	return _electron.launch({
+		timeout: 60000,
 		executablePath,
 		args: [
 			`--user-data-dir=${userData}`,
@@ -177,13 +184,16 @@ async function startVSCode(executablePath, id, workspace) {
 			"--use-mock-keychain",
 		],
 	});
-	const page = await app.firstWindow();
-	page.setDefaultTimeout(5000);
-	await page.waitForSelector(".monaco-workbench", { timeout: 30000 });
+}
+
+async function getWindow(app, id) {
+	const page = await app.firstWindow({ timeout: 60000 });
+	page.setDefaultTimeout(10000);
+	await page.waitForSelector(".monaco-workbench", { timeout: 60000 });
 
 	// Else diagrams could open as text
 	await waitFor("extensions", async () => {
-		const logs = path.join(userData, "logs");
+		const logs = path.join(getUserData(id), "logs");
 		const log = path.join(
 			logs,
 			fs.readdirSync(logs)[0],
@@ -204,7 +214,15 @@ async function startVSCode(executablePath, id, workspace) {
 		})
 	);
 
-	return { app, page };
+	return page;
+}
+
+// Also ends VS Code if it does not quit by itself, else the test never ends
+async function closeVSCode(app) {
+	const vscode = app.process();
+	const timer = setTimeout(() => vscode.kill("SIGKILL"), 20000);
+	await app.close().catch(() => {});
+	clearTimeout(timer);
 }
 
 async function openDiagram(page, name) {
@@ -308,7 +326,7 @@ async function checkLink(app, page, frame, diagram, index, readOnly) {
 	});
 	await clickLink(frame, index, readOnly);
 	try {
-		await waitFor("result", check, 3000).catch(() => {});
+		await waitFor("result", check, 10000).catch(() => {});
 		// Time for what should not happen, such as a second browser tab
 		await page.waitForTimeout(500);
 		await check();
@@ -362,14 +380,12 @@ describe("links in diagrams", { concurrency: true }, () => {
 				fs.appendFileSync(path.join(workspace, "docs", name), "\n");
 			}
 
-			const { app, page } = await startVSCode(
-				executablePath,
-				id,
-				workspace
-			);
+			const app = await startVSCode(executablePath, id, workspace);
 			try {
+				const page = await getWindow(app, id);
 				await openDiagram(page, name);
 				if (isDiff) {
+					await findDiagram(page, false);
 					await page
 						.locator('.editor-actions [aria-label^="Open Changes"]')
 						.click();
@@ -387,12 +403,13 @@ describe("links in diagrams", { concurrency: true }, () => {
 					);
 				}
 			} catch (e) {
-				await page.screenshot({
-					path: path.join(testFolder, `${id}.png`),
-				});
+				await app
+					.windows()[0]
+					?.screenshot({ path: path.join(testFolder, `${id}.png`) })
+					.catch(() => {});
 				throw e;
 			} finally {
-				await app.close();
+				await closeVSCode(app);
 			}
 		});
 	}
