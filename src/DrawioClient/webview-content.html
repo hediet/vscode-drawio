@@ -454,6 +454,15 @@
 					this.baseUrl = "$$literal-vsuri$$/";
 				};
 
+				// VS Code opens clicked links, too, and resolves relative ones
+				// against the <base> of this page. Hide the clicks from it that
+				// draw.io has already forwarded via {event:'openLink'}.
+				document.addEventListener("click", (evt) => {
+					if (evt.defaultPrevented && evt.target.closest("a")) {
+						evt.stopPropagation();
+					}
+				});
+
 				// Set the embed message source so draw.io natively
 				// accepts messages from VS Code without re-dispatching.
 				// window.opener was set to the vscodeBridge in the head script.

@@ -1,6 +1,5 @@
 import {
 	commands,
-	env,
 	Webview,
 	OutputChannel,
 	Uri,
@@ -17,6 +16,7 @@ import {
 	readConfigState,
 } from "../drawioConfiguration";
 import { DeferredReloads } from "./DeferredReloads";
+import { openLink } from "./openLink";
 import { Config, DiagramConfig } from "../Config";
 import {
 	getFramePassThroughKeys,
@@ -193,8 +193,9 @@ export class DrawioClientFactory {
 				(message as any).href
 			) {
 				// Link click forwarded from draw.io (suppressNewWindows mode):
-				// open it in the host's default browser instead of a new tab.
-				env.openExternal(Uri.parse((message as any).href));
+				// open it in the host's default browser instead of a new tab,
+				// or in VS Code if it is a file relative to the diagram.
+				openLink((message as any).href, config.uri);
 			} else if ((message as any).event === "configuration") {
 				// Apply in the Configuration dialog: stores the options in the
 				// user settings and the API keys in the secret storage. The open
