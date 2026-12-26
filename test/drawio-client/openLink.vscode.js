@@ -347,7 +347,10 @@ async function checkLink(app, page, frame, diagram, index, readOnly) {
 	}
 }
 
-describe("links in diagrams", { concurrency: true }, () => {
+// Not at the same time on macOS, which does not draw covered windows
+const concurrency = process.platform !== "darwin";
+
+describe("links in diagrams", { concurrency }, () => {
 	let executablePath;
 
 	before(async () => {
