@@ -1,0 +1,41 @@
+# Only for this branch: runs the VS Code test of the links on macOS and Windows
+name: Links in VS Code
+on:
+  push:
+    branches:
+      - voice/relative-links-mac
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - run: yarn install --frozen-lockfile
+      - run: yarn build-extension
+      - run: yarn build-plugins
+      - run: npm install --prefix .vscode-test @vscode/test-electron@3 playwright-core@1
+      - run: node --test --test-reporter=spec test/drawio-client/openLink.vscode.js
+        env:
+          NODE_PATH: .vscode-test/node_modules
+      - name: Upload Screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshots-${{ matrix.os }}
+          path: .vscode-test/*.png
+          include-hidden-files: true
