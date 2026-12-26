@@ -454,13 +454,43 @@
 					this.baseUrl = "$$literal-vsuri$$/";
 				};
 
+				// Draw.io forwards all clicks on links via {event:'openLink'},
+				// except on those to anchors, scripts and custom links (data:).
+				function isForwardedLink(link) {
+					const href =
+						link?.nodeName === "A" ? link.getAttribute("href") : null;
+
+					return (
+						href != null && !/^(#|javascript:|data:)/.test(href)
+					);
+				}
+
 				// VS Code opens clicked links, too, and resolves relative ones
 				// against the <base> of this page. Hide the clicks from it that
-				// draw.io has already forwarded via {event:'openLink'}.
+				// draw.io has already forwarded.
 				document.addEventListener("click", (evt) => {
-					if (evt.defaultPrevented && evt.target.closest("a")) {
+					if (
+						evt.defaultPrevented &&
+						isForwardedLink(evt.target.closest("a"))
+					) {
 						evt.stopPropagation();
 					}
+				});
+
+				// In read-only diagrams, draw.io also opens the links in labels
+				// when the mouse button is released, right before the click.
+				patchFn(Graph.prototype, "labelLinkClicked", function (old) {
+					return function (state, link, evt) {
+						const openLink = this.openLink;
+						if (isForwardedLink(link)) {
+							this.openLink = () => {};
+						}
+						try {
+							old.call(this, state, link, evt);
+						} finally {
+							this.openLink = openLink;
+						}
+					};
 				});
 
 				// Set the embed message source so draw.io natively
