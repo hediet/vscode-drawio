@@ -30,6 +30,7 @@ jobs:
       - run: yarn build-plugins
       - run: npm install --prefix .vscode-test @vscode/test-electron@3 playwright-core@1
       - run: node --test --test-reporter=spec test/drawio-client/openLink.vscode.js
+        timeout-minutes: 15
         env:
           NODE_PATH: .vscode-test/node_modules
       - name: Upload Screenshots
@@ -37,5 +38,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screenshots-${{ matrix.os }}
-          path: .vscode-test/*.png
+          path: |
+            .vscode-test/*.png
+            .vscode-test/*/user/logs/**
           include-hidden-files: true
