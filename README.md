@@ -198,6 +198,30 @@ const uri = await vscode.commands.executeCommand("hediet.vscode-drawio.export", 
 
 Without arguments, the command is `Draw.io: Export To...`, which asks for the format and file of the diagram in the active editor.
 
+## Building and Debugging
+
+The extension is built with Node.js 22 and Yarn 1.x. The Draw.io editor is included as a Git submodule, so initialize it after cloning and install the locked dependencies:
+
+```sh
+git submodule update --init --recursive
+yarn install --frozen-lockfile
+```
+
+Run the unit tests and a production build with:
+
+```sh
+yarn test-unit
+yarn build
+```
+
+To develop the extension, start the webpack watcher and then press F5 in VS Code with the **Extension (dev)** launch configuration:
+
+```sh
+yarn dev
+```
+
+If you change the custom Draw.io plugins, also run `yarn dev-drawio-plugins` in a separate terminal.
+
 ## Contributors
 
 -   Henning Dieterichs, [hediet](https://github.com/hediet) on Github (Main Contributor / Author)
